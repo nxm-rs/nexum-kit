@@ -1,4 +1,5 @@
 pub mod format;
+pub mod chains;
 
 pub use format::{
     format_address,
@@ -7,3 +8,4 @@ pub use format::{
     emoji_avatar_for_address,
     abbreviate_balance,
 };
+pub use chains::{ChainInfo, get_chain_info};
