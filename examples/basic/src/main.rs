@@ -3,6 +3,7 @@ use leptos::callback::{Callback, UnsyncCallback};
 use leptos::task::spawn_local;
 use nexum_kit::prelude::*;
 use nexum_kit::components::modals::{ConnectModal, ConnectModalFooter, AccountModal, ChainModal};
+use nexum_kit::components::{AccountStatus, ChainStatus, ResponsiveValue};
 use nexum_kit::state::modal::use_modal_state;
 use nexum_kit::hooks::{use_ens_name, use_ens_avatar, use_ens_address};
 use nexum_kit::utils::{format_ens, emoji_avatar_for_address};
@@ -228,6 +229,9 @@ fn AppContent(
                     <ConnectButton />
                 </div>
 
+                // ConnectButton Permutations Section
+                <ConnectButtonPermutations text_color=text_color />
+
                 // ConnectModal with optional footer based on toggle
                 {move || {
                     if show_footer.get() {
@@ -258,6 +262,339 @@ fn AppContent(
                 card_bg=card_bg
                 text_color=text_color
             />
+        </div>
+    }
+}
+
+/// Component showing all ConnectButton permutations
+#[component]
+fn ConnectButtonPermutations(
+    text_color: Callback<(), &'static str>,
+) -> impl IntoView {
+    view! {
+        <div class="pt-6 space-y-6">
+            <h3
+                class="text-xl font-bold"
+                style=move || format!("color: {};", text_color.run(()))
+            >
+                "ConnectButton Permutations"
+            </h3>
+            <p
+                class="text-sm opacity-70"
+                style=move || format!("color: {};", text_color.run(()))
+            >
+                "All prop combinations (connect wallet to see connected state variations)"
+            </p>
+
+            // Custom Labels
+            <div class="space-y-2">
+                <h4
+                    class="text-sm font-semibold opacity-60"
+                    style=move || format!("color: {};", text_color.run(()))
+                >
+                    "Custom Labels"
+                </h4>
+                <div class="flex flex-wrap gap-3">
+                    <div class="flex flex-col items-start gap-1">
+                        <span class="text-xs opacity-50" style=move || format!("color: {};", text_color.run(()))>"Default"</span>
+                        <ConnectButton />
+                    </div>
+                    <div class="flex flex-col items-start gap-1">
+                        <span class="text-xs opacity-50" style=move || format!("color: {};", text_color.run(()))>"\"Sign In\""</span>
+                        <ConnectButton label="Sign In".to_string() />
+                    </div>
+                    <div class="flex flex-col items-start gap-1">
+                        <span class="text-xs opacity-50" style=move || format!("color: {};", text_color.run(()))>"\"Login\""</span>
+                        <ConnectButton label="Login".to_string() />
+                    </div>
+                </div>
+            </div>
+
+            // Account Status Variations
+            <div class="space-y-2">
+                <h4
+                    class="text-sm font-semibold opacity-60"
+                    style=move || format!("color: {};", text_color.run(()))
+                >
+                    "accountStatus Variations"
+                </h4>
+                <div class="flex flex-wrap gap-3">
+                    <div class="flex flex-col items-start gap-1">
+                        <span class="text-xs opacity-50" style=move || format!("color: {};", text_color.run(()))>"Full (default)"</span>
+                        <ConnectButton account_status=ResponsiveValue::new(AccountStatus::Full) />
+                    </div>
+                    <div class="flex flex-col items-start gap-1">
+                        <span class="text-xs opacity-50" style=move || format!("color: {};", text_color.run(()))>"Avatar only"</span>
+                        <ConnectButton account_status=ResponsiveValue::new(AccountStatus::Avatar) />
+                    </div>
+                    <div class="flex flex-col items-start gap-1">
+                        <span class="text-xs opacity-50" style=move || format!("color: {};", text_color.run(()))>"Address only"</span>
+                        <ConnectButton account_status=ResponsiveValue::new(AccountStatus::Address) />
+                    </div>
+                </div>
+            </div>
+
+            // Chain Status Variations
+            <div class="space-y-2">
+                <h4
+                    class="text-sm font-semibold opacity-60"
+                    style=move || format!("color: {};", text_color.run(()))
+                >
+                    "chainStatus Variations"
+                </h4>
+                <div class="flex flex-wrap gap-3">
+                    <div class="flex flex-col items-start gap-1">
+                        <span class="text-xs opacity-50" style=move || format!("color: {};", text_color.run(()))>"Full"</span>
+                        <ConnectButton chain_status=ResponsiveValue::new(ChainStatus::Full) />
+                    </div>
+                    <div class="flex flex-col items-start gap-1">
+                        <span class="text-xs opacity-50" style=move || format!("color: {};", text_color.run(()))>"Icon only"</span>
+                        <ConnectButton chain_status=ResponsiveValue::new(ChainStatus::Icon) />
+                    </div>
+                    <div class="flex flex-col items-start gap-1">
+                        <span class="text-xs opacity-50" style=move || format!("color: {};", text_color.run(()))>"Name only"</span>
+                        <ConnectButton chain_status=ResponsiveValue::new(ChainStatus::Name) />
+                    </div>
+                    <div class="flex flex-col items-start gap-1">
+                        <span class="text-xs opacity-50" style=move || format!("color: {};", text_color.run(()))>"None (hidden)"</span>
+                        <ConnectButton chain_status=ResponsiveValue::new(ChainStatus::None) />
+                    </div>
+                </div>
+            </div>
+
+            // Show Balance Variations
+            <div class="space-y-2">
+                <h4
+                    class="text-sm font-semibold opacity-60"
+                    style=move || format!("color: {};", text_color.run(()))
+                >
+                    "showBalance Variations"
+                </h4>
+                <div class="flex flex-wrap gap-3">
+                    <div class="flex flex-col items-start gap-1">
+                        <span class="text-xs opacity-50" style=move || format!("color: {};", text_color.run(()))>"Balance shown"</span>
+                        <ConnectButton show_balance=ResponsiveValue::new(true) />
+                    </div>
+                    <div class="flex flex-col items-start gap-1">
+                        <span class="text-xs opacity-50" style=move || format!("color: {};", text_color.run(()))>"Balance hidden"</span>
+                        <ConnectButton show_balance=ResponsiveValue::new(false) />
+                    </div>
+                </div>
+            </div>
+
+            // Minimal Configurations
+            <div class="space-y-2">
+                <h4
+                    class="text-sm font-semibold opacity-60"
+                    style=move || format!("color: {};", text_color.run(()))
+                >
+                    "Minimal Configurations"
+                </h4>
+                <div class="flex flex-wrap gap-3">
+                    <div class="flex flex-col items-start gap-1">
+                        <span class="text-xs opacity-50" style=move || format!("color: {};", text_color.run(()))>"Avatar only, no chain"</span>
+                        <ConnectButton
+                            account_status=ResponsiveValue::new(AccountStatus::Avatar)
+                            chain_status=ResponsiveValue::new(ChainStatus::None)
+                            show_balance=ResponsiveValue::new(false)
+                        />
+                    </div>
+                    <div class="flex flex-col items-start gap-1">
+                        <span class="text-xs opacity-50" style=move || format!("color: {};", text_color.run(()))>"Address + icon chain"</span>
+                        <ConnectButton
+                            account_status=ResponsiveValue::new(AccountStatus::Address)
+                            chain_status=ResponsiveValue::new(ChainStatus::Icon)
+                            show_balance=ResponsiveValue::new(false)
+                        />
+                    </div>
+                </div>
+            </div>
+
+            // Responsive Configurations
+            <div class="space-y-2">
+                <h4
+                    class="text-sm font-semibold opacity-60"
+                    style=move || format!("color: {};", text_color.run(()))
+                >
+                    "Responsive Configurations (resize window to see)"
+                </h4>
+                <div class="flex flex-wrap gap-3">
+                    <div class="flex flex-col items-start gap-1">
+                        <span class="text-xs opacity-50" style=move || format!("color: {};", text_color.run(()))>"Mobile: avatar / Desktop: full"</span>
+                        <ConnectButton
+                            account_status=ResponsiveValue::responsive(AccountStatus::Avatar, AccountStatus::Full)
+                        />
+                    </div>
+                    <div class="flex flex-col items-start gap-1">
+                        <span class="text-xs opacity-50" style=move || format!("color: {};", text_color.run(()))>"Mobile: no chain / Desktop: full chain"</span>
+                        <ConnectButton
+                            chain_status=ResponsiveValue::responsive(ChainStatus::None, ChainStatus::Full)
+                        />
+                    </div>
+                    <div class="flex flex-col items-start gap-1">
+                        <span class="text-xs opacity-50" style=move || format!("color: {};", text_color.run(()))>"Mobile-optimized (RainbowKit default)"</span>
+                        <ConnectButton
+                            account_status=ResponsiveValue::responsive(AccountStatus::Full, AccountStatus::Full)
+                            chain_status=ResponsiveValue::responsive(ChainStatus::Icon, ChainStatus::Full)
+                            show_balance=ResponsiveValue::responsive(false, true)
+                        />
+                    </div>
+                </div>
+            </div>
+
+            // Full Matrix: accountStatus x chainStatus
+            <div class="space-y-2">
+                <h4
+                    class="text-sm font-semibold opacity-60"
+                    style=move || format!("color: {};", text_color.run(()))
+                >
+                    "Full Matrix: accountStatus × chainStatus"
+                </h4>
+                <div class="overflow-x-auto">
+                    <table class="text-xs" style="border-collapse: collapse;">
+                        <thead>
+                            <tr>
+                                <th class="p-2 border border-gray-500/30" style=move || format!("color: {};", text_color.run(()))></th>
+                                <th class="p-2 border border-gray-500/30" style=move || format!("color: {};", text_color.run(()))>"chain: full"</th>
+                                <th class="p-2 border border-gray-500/30" style=move || format!("color: {};", text_color.run(()))>"chain: icon"</th>
+                                <th class="p-2 border border-gray-500/30" style=move || format!("color: {};", text_color.run(()))>"chain: name"</th>
+                                <th class="p-2 border border-gray-500/30" style=move || format!("color: {};", text_color.run(()))>"chain: none"</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td class="p-2 border border-gray-500/30 font-medium" style=move || format!("color: {};", text_color.run(()))>"account: full"</td>
+                                <td class="p-2 border border-gray-500/30">
+                                    <ConnectButton
+                                        account_status=ResponsiveValue::new(AccountStatus::Full)
+                                        chain_status=ResponsiveValue::new(ChainStatus::Full)
+                                        show_balance=ResponsiveValue::new(false)
+                                    />
+                                </td>
+                                <td class="p-2 border border-gray-500/30">
+                                    <ConnectButton
+                                        account_status=ResponsiveValue::new(AccountStatus::Full)
+                                        chain_status=ResponsiveValue::new(ChainStatus::Icon)
+                                        show_balance=ResponsiveValue::new(false)
+                                    />
+                                </td>
+                                <td class="p-2 border border-gray-500/30">
+                                    <ConnectButton
+                                        account_status=ResponsiveValue::new(AccountStatus::Full)
+                                        chain_status=ResponsiveValue::new(ChainStatus::Name)
+                                        show_balance=ResponsiveValue::new(false)
+                                    />
+                                </td>
+                                <td class="p-2 border border-gray-500/30">
+                                    <ConnectButton
+                                        account_status=ResponsiveValue::new(AccountStatus::Full)
+                                        chain_status=ResponsiveValue::new(ChainStatus::None)
+                                        show_balance=ResponsiveValue::new(false)
+                                    />
+                                </td>
+                            </tr>
+                            <tr>
+                                <td class="p-2 border border-gray-500/30 font-medium" style=move || format!("color: {};", text_color.run(()))>"account: avatar"</td>
+                                <td class="p-2 border border-gray-500/30">
+                                    <ConnectButton
+                                        account_status=ResponsiveValue::new(AccountStatus::Avatar)
+                                        chain_status=ResponsiveValue::new(ChainStatus::Full)
+                                        show_balance=ResponsiveValue::new(false)
+                                    />
+                                </td>
+                                <td class="p-2 border border-gray-500/30">
+                                    <ConnectButton
+                                        account_status=ResponsiveValue::new(AccountStatus::Avatar)
+                                        chain_status=ResponsiveValue::new(ChainStatus::Icon)
+                                        show_balance=ResponsiveValue::new(false)
+                                    />
+                                </td>
+                                <td class="p-2 border border-gray-500/30">
+                                    <ConnectButton
+                                        account_status=ResponsiveValue::new(AccountStatus::Avatar)
+                                        chain_status=ResponsiveValue::new(ChainStatus::Name)
+                                        show_balance=ResponsiveValue::new(false)
+                                    />
+                                </td>
+                                <td class="p-2 border border-gray-500/30">
+                                    <ConnectButton
+                                        account_status=ResponsiveValue::new(AccountStatus::Avatar)
+                                        chain_status=ResponsiveValue::new(ChainStatus::None)
+                                        show_balance=ResponsiveValue::new(false)
+                                    />
+                                </td>
+                            </tr>
+                            <tr>
+                                <td class="p-2 border border-gray-500/30 font-medium" style=move || format!("color: {};", text_color.run(()))>"account: address"</td>
+                                <td class="p-2 border border-gray-500/30">
+                                    <ConnectButton
+                                        account_status=ResponsiveValue::new(AccountStatus::Address)
+                                        chain_status=ResponsiveValue::new(ChainStatus::Full)
+                                        show_balance=ResponsiveValue::new(false)
+                                    />
+                                </td>
+                                <td class="p-2 border border-gray-500/30">
+                                    <ConnectButton
+                                        account_status=ResponsiveValue::new(AccountStatus::Address)
+                                        chain_status=ResponsiveValue::new(ChainStatus::Icon)
+                                        show_balance=ResponsiveValue::new(false)
+                                    />
+                                </td>
+                                <td class="p-2 border border-gray-500/30">
+                                    <ConnectButton
+                                        account_status=ResponsiveValue::new(AccountStatus::Address)
+                                        chain_status=ResponsiveValue::new(ChainStatus::Name)
+                                        show_balance=ResponsiveValue::new(false)
+                                    />
+                                </td>
+                                <td class="p-2 border border-gray-500/30">
+                                    <ConnectButton
+                                        account_status=ResponsiveValue::new(AccountStatus::Address)
+                                        chain_status=ResponsiveValue::new(ChainStatus::None)
+                                        show_balance=ResponsiveValue::new(false)
+                                    />
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            // With Balance
+            <div class="space-y-2">
+                <h4
+                    class="text-sm font-semibold opacity-60"
+                    style=move || format!("color: {};", text_color.run(()))
+                >
+                    "With Balance Shown"
+                </h4>
+                <div class="flex flex-wrap gap-3">
+                    <div class="flex flex-col items-start gap-1">
+                        <span class="text-xs opacity-50" style=move || format!("color: {};", text_color.run(()))>"Full + balance"</span>
+                        <ConnectButton
+                            account_status=ResponsiveValue::new(AccountStatus::Full)
+                            chain_status=ResponsiveValue::new(ChainStatus::Full)
+                            show_balance=ResponsiveValue::new(true)
+                        />
+                    </div>
+                    <div class="flex flex-col items-start gap-1">
+                        <span class="text-xs opacity-50" style=move || format!("color: {};", text_color.run(()))>"Avatar + balance"</span>
+                        <ConnectButton
+                            account_status=ResponsiveValue::new(AccountStatus::Avatar)
+                            chain_status=ResponsiveValue::new(ChainStatus::Icon)
+                            show_balance=ResponsiveValue::new(true)
+                        />
+                    </div>
+                    <div class="flex flex-col items-start gap-1">
+                        <span class="text-xs opacity-50" style=move || format!("color: {};", text_color.run(()))>"Address + balance"</span>
+                        <ConnectButton
+                            account_status=ResponsiveValue::new(AccountStatus::Address)
+                            chain_status=ResponsiveValue::new(ChainStatus::None)
+                            show_balance=ResponsiveValue::new(true)
+                        />
+                    </div>
+                </div>
+            </div>
         </div>
     }
 }
