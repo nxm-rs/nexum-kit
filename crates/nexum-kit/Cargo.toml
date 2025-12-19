@@ -15,9 +15,10 @@ alloy-eip1193 = { path = "../alloy-eip1193" }
 leptos.workspace = true
 leptos_meta.workspace = true
 leptos_router.workspace = true
-alloy = { workspace = true, features = ["provider-http", "reqwest", "signer-local", "rpc-types", "network", "contract", "eip712", "dyn-abi"] }
+alloy = { workspace = true, features = ["provider-http", "reqwest", "signer-local", "rpc-types", "network", "contract", "eip712", "dyn-abi", "ens"] }
 alloy-core.workspace = true
 alloy-json-rpc.workspace = true
+alloy-chains = "0.2"
 tower.workspace = true
 serde.workspace = true
 serde_json.workspace = true
