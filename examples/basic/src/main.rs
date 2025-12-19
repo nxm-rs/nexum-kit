@@ -2,7 +2,10 @@ use leptos::prelude::*;
 use leptos::callback::{Callback, UnsyncCallback};
 use leptos::task::spawn_local;
 use nexum_kit::prelude::*;
-use nexum_kit::components::modals::{ConnectModal, AccountModal};
+use nexum_kit::components::modals::{ConnectModal, ConnectModalFooter, AccountModal, ChainModal};
+use nexum_kit::state::modal::use_modal_state;
+use nexum_kit::hooks::{use_ens_name, use_ens_avatar, use_ens_address};
+use nexum_kit::utils::{format_ens, emoji_avatar_for_address};
 use nexum_kit::theme::{LightTheme, DarkTheme, MidnightTheme, ThemeOptions, BorderRadius, FontStack, OverlayBlur};
 use std::collections::HashMap;
 use alloy::signers::Signer;
@@ -143,6 +146,9 @@ fn AppContent(
     card_bg: Callback<(), &'static str>,
     on_toggle: UnsyncCallback<leptos::ev::MouseEvent>,
 ) -> impl IntoView {
+    // Toggle for showing ConnectModal footer
+    let (show_footer, set_show_footer) = signal(true);
+
     view! {
         <div
             class="min-h-screen flex flex-col items-center justify-center gap-6 p-4"
@@ -180,13 +186,31 @@ fn AppContent(
                     >
                         "Features Implemented"
                     </h2>
-                    <button
-                        class="px-3 py-1 rounded-lg text-sm font-medium"
-                        style="background: var(--nk-colors-accentColor); color: var(--nk-colors-accentColorForeground);"
-                        on:click=move |ev| on_toggle.run(ev)
+                    <div class="flex gap-2">
+                        <button
+                            class="px-3 py-1 rounded-lg text-sm font-medium"
+                            style="background: var(--nk-colors-accentColor); color: var(--nk-colors-accentColorForeground);"
+                            on:click=move |ev| on_toggle.run(ev)
+                        >
+                            {move || format!("Theme: {}", theme_mode.get().name())}
+                        </button>
+                    </div>
+                </div>
+
+                // Footer toggle
+                <div class="flex items-center gap-2 mb-2">
+                    <label
+                        class="text-sm flex items-center gap-2 cursor-pointer"
+                        style=move || format!("color: {};", text_color.run(()))
                     >
-                        {move || format!("Theme: {}", theme_mode.get().name())}
-                    </button>
+                        <input
+                            type="checkbox"
+                            checked=move || show_footer.get()
+                            on:change=move |_| set_show_footer.update(|v| *v = !*v)
+                            class="w-4 h-4"
+                        />
+                        "Show modal footer"
+                    </label>
                 </div>
                 <ul
                     class="space-y-2"
@@ -204,8 +228,16 @@ fn AppContent(
                     <ConnectButton />
                 </div>
 
-                <ConnectModal />
+                // ConnectModal with optional footer based on toggle
+                {move || {
+                    if show_footer.get() {
+                        view! { <ConnectModal footer=ConnectModalFooter::default() /> }.into_any()
+                    } else {
+                        view! { <ConnectModal /> }.into_any()
+                    }
+                }}
                 <AccountModal />
+                <ChainModal />
 
                 <p
                     class="text-sm pt-2"
@@ -220,6 +252,255 @@ fn AppContent(
                 card_bg=card_bg
                 text_color=text_color
             />
+
+            // ENS Demo section - always visible
+            <EnsDemo
+                card_bg=card_bg
+                text_color=text_color
+            />
+        </div>
+    }
+}
+
+/// Demo component for ENS lookups - works without wallet connection
+#[component]
+fn EnsDemo(
+    card_bg: Callback<(), &'static str>,
+    text_color: Callback<(), &'static str>,
+) -> impl IntoView {
+    // Predefined addresses with known ENS names
+    let known_addresses: Vec<(&'static str, &'static str)> = vec![
+        ("vitalik.eth", "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045"),
+        ("nick.eth", "0xb8c2C29ee19D8307cb7255e1Cd9CbDE883A267d5"),
+        ("brantly.eth", "0x983110309620D911731Ac0932219af06091b6744"),
+    ];
+
+    // Signal for the selected ENS name to look up
+    let (selected_name, set_selected_name) = signal(Some("vitalik.eth".to_string()));
+
+    // Signal for custom input
+    let (custom_input, set_custom_input) = signal(String::new());
+
+    // Use ENS hooks for the selected name
+    let resolved_address = use_ens_address(selected_name.into());
+
+    // For reverse lookup, we need an address signal
+    let (lookup_address, set_lookup_address) = signal(None::<Address>);
+    let resolved_name = use_ens_name(lookup_address.into());
+    let resolved_avatar = use_ens_avatar(lookup_address.into());
+
+    // When resolved_address changes, update lookup_address for reverse lookup demo
+    Effect::new(move |_| {
+        if let Some(addr) = resolved_address.get() {
+            set_lookup_address.set(Some(addr));
+        }
+    });
+
+    // Handler for selecting a predefined name
+    let handle_select_name = move |name: &'static str| {
+        set_selected_name.set(Some(name.to_string()));
+        set_custom_input.set(String::new());
+    };
+
+    // Handler for custom lookup
+    let handle_custom_lookup = move |_| {
+        let input = custom_input.get();
+        if !input.is_empty() {
+            if input.contains('.') {
+                // It's an ENS name
+                set_selected_name.set(Some(input));
+            } else if input.starts_with("0x") {
+                // It's an address - do reverse lookup
+                if let Ok(addr) = input.parse::<Address>() {
+                    set_selected_name.set(None);
+                    set_lookup_address.set(Some(addr));
+                }
+            }
+        }
+    };
+
+    view! {
+        <div
+            class="rounded-2xl p-8 shadow-lg max-w-md w-full space-y-6 mt-6"
+            style=move || format!(
+                "background: {}; transition: background 0.3s ease;",
+                card_bg.run(())
+            )
+        >
+            <h2
+                class="text-2xl font-bold"
+                style=move || format!("color: {};", text_color.run(()))
+            >
+                "🔍 ENS Lookup Demo"
+            </h2>
+
+            <p
+                class="text-sm opacity-70"
+                style=move || format!("color: {};", text_color.run(()))
+            >
+                "Try looking up ENS names and addresses - no wallet connection required!"
+            </p>
+
+            // Predefined buttons
+            <div class="flex flex-wrap gap-2">
+                {known_addresses.iter().map(|(name, _addr)| {
+                    let name_static = *name;
+                    view! {
+                        <button
+                            class="px-3 py-1 rounded-lg text-sm font-medium transition-all"
+                            style=move || {
+                                let is_selected = selected_name.get().as_deref() == Some(name_static);
+                                if is_selected {
+                                    "background: var(--nk-colors-accentColor); color: var(--nk-colors-accentColorForeground);"
+                                } else {
+                                    "background: rgba(128,128,128,0.2); color: inherit;"
+                                }
+                            }
+                            on:click=move |_| handle_select_name(name_static)
+                        >
+                            {name_static}
+                        </button>
+                    }
+                }).collect_view()}
+            </div>
+
+            // Custom input
+            <div class="flex gap-2">
+                <input
+                    type="text"
+                    placeholder="Enter ENS name or address..."
+                    class="flex-1 px-3 py-2 rounded-lg text-sm"
+                    style="background: rgba(0,0,0,0.1); border: 1px solid rgba(128,128,128,0.3); color: inherit;"
+                    prop:value=move || custom_input.get()
+                    on:input=move |ev| set_custom_input.set(event_target_value(&ev))
+                    on:keypress=move |ev| {
+                        if ev.key() == "Enter" {
+                            handle_custom_lookup(());
+                        }
+                    }
+                />
+                <button
+                    class="px-4 py-2 rounded-lg text-sm font-medium"
+                    style="background: var(--nk-colors-accentColor); color: var(--nk-colors-accentColorForeground);"
+                    on:click=move |_| handle_custom_lookup(())
+                >
+                    "Lookup"
+                </button>
+            </div>
+
+            // Results display
+            <div class="p-4 rounded-lg space-y-4" style="background: rgba(0,0,0,0.1);">
+                // Avatar and info
+                <div class="flex items-center gap-4">
+                    // Avatar with emoji fallback
+                    {move || {
+                        let avatar_url = resolved_avatar.get();
+                        let addr = resolved_address.get().or(lookup_address.get());
+
+                        if let Some(url) = avatar_url {
+                            let display_url = if url.starts_with("ipfs://") {
+                                url.replace("ipfs://", "https://ipfs.io/ipfs/")
+                            } else {
+                                url
+                            };
+                            view! {
+                                <img
+                                    src=display_url
+                                    alt="ENS Avatar"
+                                    class="w-20 h-20 rounded-full object-cover"
+                                    style="border: 3px solid var(--nk-colors-accentColor);"
+                                />
+                            }.into_any()
+                        } else if let Some(addr) = addr {
+                            // Use deterministic emoji avatar based on address
+                            let (emoji, bg_color) = emoji_avatar_for_address(&addr);
+                            view! {
+                                <div
+                                    class="w-20 h-20 rounded-full flex items-center justify-center text-3xl"
+                                    style=format!("background: {};", bg_color)
+                                >
+                                    {emoji}
+                                </div>
+                            }.into_any()
+                        } else {
+                            view! {
+                                <div
+                                    class="w-20 h-20 rounded-full flex items-center justify-center text-3xl"
+                                    style="background: var(--nk-colors-accentColor); color: var(--nk-colors-accentColorForeground);"
+                                >
+                                    "🔍"
+                                </div>
+                            }.into_any()
+                        }
+                    }}
+
+                    <div class="flex-1 space-y-1">
+                        // ENS Name (with truncation)
+                        <p
+                            class="text-xl font-bold"
+                            style=move || format!("color: {};", text_color.run(()))
+                        >
+                            {move || {
+                                // Show the name from either source, formatted
+                                let name = resolved_name.get()
+                                    .or_else(|| selected_name.get())
+                                    .unwrap_or_else(|| "No name".to_string());
+                                format_ens(&name)
+                            }}
+                        </p>
+
+                        // Resolved Address
+                        <p
+                            class="text-xs font-mono opacity-70 break-all"
+                            style=move || format!("color: {};", text_color.run(()))
+                        >
+                            {move || {
+                                resolved_address.get()
+                                    .or(lookup_address.get())
+                                    .map(|addr| format!("{:?}", addr))
+                                    .unwrap_or_else(|| "Resolving...".to_string())
+                            }}
+                        </p>
+                    </div>
+                </div>
+
+                // Status indicators
+                <div class="flex flex-wrap gap-2 text-xs">
+                    <span
+                        class="px-2 py-1 rounded"
+                        style=move || {
+                            if resolved_address.get().is_some() || lookup_address.get().is_some() {
+                                "background: rgba(52, 199, 89, 0.2); color: rgb(52, 199, 89);"
+                            } else {
+                                "background: rgba(255, 149, 0, 0.2); color: rgb(255, 149, 0);"
+                            }
+                        }
+                    >
+                        {move || if resolved_address.get().is_some() || lookup_address.get().is_some() {
+                            "✓ Address resolved"
+                        } else {
+                            "⏳ Resolving..."
+                        }}
+                    </span>
+
+                    <span
+                        class="px-2 py-1 rounded"
+                        style=move || {
+                            if resolved_avatar.get().is_some() {
+                                "background: rgba(52, 199, 89, 0.2); color: rgb(52, 199, 89);"
+                            } else {
+                                "background: rgba(128, 128, 128, 0.2); color: rgba(128, 128, 128, 0.8);"
+                            }
+                        }
+                    >
+                        {move || if resolved_avatar.get().is_some() {
+                            "✓ Avatar found"
+                        } else {
+                            "No avatar"
+                        }}
+                    </span>
+                </div>
+            </div>
         </div>
     }
 }
@@ -230,6 +511,11 @@ fn DemoSection(
     text_color: Callback<(), &'static str>,
 ) -> impl IntoView {
     let wallet = use_wallet();
+    let modal_state = use_modal_state();
+
+    // ENS hooks - reactive to wallet address changes
+    let ens_name = use_ens_name(wallet.address);
+    let ens_avatar = use_ens_avatar(wallet.address);
 
     // Debug: Log connection status
     Effect::new({
@@ -241,6 +527,11 @@ fn DemoSection(
             );
         }
     });
+
+    // Handler: Open Chain Modal
+    let handle_open_chain_modal = move |_| {
+        modal_state.open_chain();
+    };
 
     // State for results
     let (signature_result, set_signature_result) = signal(None::<String>);
@@ -550,8 +841,110 @@ fn DemoSection(
                     card_bg.run(())
                 )
             >
-                // Wallet Signing Section
+                // Account Info Section with ENS
                 <div class="space-y-4">
+                    <h2
+                        class="text-2xl font-bold"
+                        style=move || format!("color: {};", text_color.run(()))
+                    >
+                        "👤 Account Info"
+                    </h2>
+
+                    // ENS Avatar and Name display
+                    <div class="flex items-center gap-4 p-4 rounded-lg" style="background: rgba(0,0,0,0.1);">
+                        // Avatar with emoji fallback
+                        {move || {
+                            let avatar_url = ens_avatar.get();
+                            let addr = wallet.address.get();
+
+                            if let Some(url) = avatar_url {
+                                // Handle IPFS URLs by converting to gateway
+                                let display_url = if url.starts_with("ipfs://") {
+                                    url.replace("ipfs://", "https://ipfs.io/ipfs/")
+                                } else {
+                                    url
+                                };
+                                view! {
+                                    <img
+                                        src=display_url
+                                        alt="ENS Avatar"
+                                        class="w-16 h-16 rounded-full object-cover"
+                                        style="border: 2px solid var(--nk-colors-accentColor);"
+                                    />
+                                }.into_any()
+                            } else if let Some(addr) = addr {
+                                // Use deterministic emoji avatar based on address
+                                let (emoji, bg_color) = emoji_avatar_for_address(&addr);
+                                view! {
+                                    <div
+                                        class="w-16 h-16 rounded-full flex items-center justify-center text-2xl"
+                                        style=format!("background: {};", bg_color)
+                                    >
+                                        {emoji}
+                                    </div>
+                                }.into_any()
+                            } else {
+                                // No address - generic placeholder
+                                view! {
+                                    <div
+                                        class="w-16 h-16 rounded-full flex items-center justify-center text-2xl"
+                                        style="background: var(--nk-colors-accentColor); color: var(--nk-colors-accentColorForeground);"
+                                    >
+                                        "👤"
+                                    </div>
+                                }.into_any()
+                            }
+                        }}
+
+                        // Name and Address
+                        <div class="flex-1">
+                            // ENS Name (if available, with truncation)
+                            {move || ens_name.get().map(|name| {
+                                let formatted = format_ens(&name);
+                                view! {
+                                    <p
+                                        class="text-lg font-bold"
+                                        style=move || format!("color: {};", text_color.run(()))
+                                        title=name // Show full name on hover
+                                    >
+                                        {formatted}
+                                    </p>
+                                }
+                            })}
+
+                            // Address (truncated)
+                            <p
+                                class="text-sm font-mono opacity-70"
+                                style=move || format!("color: {};", text_color.run(()))
+                            >
+                                {move || wallet.address.get().map(|addr| {
+                                    let addr_str = format!("{:?}", addr);
+                                    format!("{}...{}", &addr_str[..6], &addr_str[addr_str.len()-4..])
+                                }).unwrap_or_default()}
+                            </p>
+
+                            // Chain ID
+                            <p
+                                class="text-xs opacity-50"
+                                style=move || format!("color: {};", text_color.run(()))
+                            >
+                                {move || wallet.chain_id.get().map(|id| format!("Chain ID: {}", id)).unwrap_or_default()}
+                            </p>
+                        </div>
+                    </div>
+
+                    // Switch Network Button
+                    <button
+                        class="w-full px-4 py-3 rounded-lg font-medium text-sm"
+                        style="background: var(--nk-colors-accentColor); color: var(--nk-colors-accentColorForeground);"
+                        on:click=handle_open_chain_modal
+                    >
+                        "🔗 Switch Network"
+                    </button>
+                </div>
+
+                // Wallet Signing Section
+                <div class="space-y-4 pt-4 border-t" style="border-color: rgba(128,128,128,0.2);">
                     <h2
                         class="text-2xl font-bold"
                         style=move || format!("color: {};", text_color.run(()))
