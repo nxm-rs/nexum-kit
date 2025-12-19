@@ -23,12 +23,50 @@ impl AccentColorPreset {
 }
 
 /// Border radius scale
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum BorderRadius {
     None,
     Small,
     Medium,
+    #[default]
     Large,
+}
+
+/// Dialog-specific border radius with custom option
+#[derive(Debug, Clone, PartialEq)]
+pub enum DialogBorderRadius {
+    /// Use the theme's border radius setting
+    Theme,
+    /// No border radius
+    None,
+    /// Small border radius (8px)
+    Small,
+    /// Medium border radius (16px)
+    Medium,
+    /// Large border radius (24px)
+    Large,
+    /// Custom border radius value (e.g., "12px", "1rem")
+    Custom(String),
+}
+
+impl Default for DialogBorderRadius {
+    fn default() -> Self {
+        Self::Theme
+    }
+}
+
+impl DialogBorderRadius {
+    /// Get the CSS value for this border radius
+    pub fn to_css(&self, theme_radius: &BorderRadius) -> String {
+        match self {
+            Self::Theme => format!("var(--nk-radii-modal, {})", theme_radius.modal()),
+            Self::None => "0px".to_string(),
+            Self::Small => "8px".to_string(),
+            Self::Medium => "16px".to_string(),
+            Self::Large => "24px".to_string(),
+            Self::Custom(value) => value.clone(),
+        }
+    }
 }
 
 impl BorderRadius {
@@ -80,7 +118,7 @@ impl FontStack {
     pub fn css_value(&self) -> &'static str {
         match self {
             Self::System => "-apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, Helvetica, Arial, sans-serif, \"Apple Color Emoji\", \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
-            Self::Rounded => "SFRounded, ui-rounded, \"SF Pro Rounded\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, Helvetica, Arial, sans-serif",
+            Self::Rounded => "SFRounded, ui-rounded, \"SF Pro Rounded\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, Helvetica, Arial, sans-serif, \"Apple Color Emoji\", \"Segoe UI Emoji\", \"Segoe UI Symbol\"",
         }
     }
 }

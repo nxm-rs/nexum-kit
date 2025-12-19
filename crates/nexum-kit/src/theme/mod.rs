@@ -6,7 +6,7 @@ pub mod provider;
 
 pub use types::{
     Theme, ThemeVars, ThemeOptions,
-    AccentColorPreset, BorderRadius, FontStack, OverlayBlur
+    AccentColorPreset, BorderRadius, DialogBorderRadius, FontStack, OverlayBlur
 };
 pub use light::LightTheme;
 pub use dark::DarkTheme;
