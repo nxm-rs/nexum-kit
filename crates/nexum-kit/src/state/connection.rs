@@ -317,7 +317,7 @@ impl ConnectionState {
                 let url: reqwest::Url = rpc_url.parse().map_err(|e| JsValue::from_str(&format!("Invalid RPC URL: {}", e)))?;
                 let provider = ProviderBuilder::new()
                     .layer(wallet_layer)
-                    .on_http(url);
+                    .connect_http(url);
 
                 // Wrap in Arc to make it cloneable for Leptos signals
                 let provider: WalletProvider = Arc::new(provider);

@@ -33,6 +33,7 @@ pub use components::{
     NexumKitProvider,
     ConnectModal,
     AccountModal,
+    ChainModal,
 };
 
 pub use theme::{
@@ -45,6 +46,8 @@ pub use hooks::{
     use_wallet,
     use_balance,
     use_ens_name,
+    use_ens_address,
+    use_ens_avatar,
 };
 
 pub use state::{
