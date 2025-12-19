@@ -79,7 +79,7 @@ mod error;
 pub use transport::Eip1193Transport;
 pub use signer::Eip1193Signer;
 pub use chain::ChainConfig;
-pub use provider::{WalletLayer, WalletProvider};
+pub use provider::{Eip1193Direct, Eip1193Provider};
 pub use error::Eip1193Error;
 
 // Re-export provider module for docs
@@ -95,8 +95,8 @@ pub use alloy_chains::{Chain, NamedChain};
 pub mod prelude {
     pub use crate::{
         Eip1193Transport,
-        WalletLayer,
-        WalletProvider,
+        Eip1193Direct,
+        Eip1193Provider,
         Eip1193Signer,
         ChainConfig,
         Eip1193Error,
