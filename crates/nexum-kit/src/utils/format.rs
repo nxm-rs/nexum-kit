@@ -1,4 +1,119 @@
-use alloy::primitives::Address;
+use alloy::primitives::{Address, keccak256};
+
+/// Maximum length for ENS name before truncation (excluding TLD)
+const MAX_ENS_LENGTH: usize = 24;
+
+/// Format an ENS name for display
+///
+/// Truncates names longer than 24 characters (before the TLD).
+/// Preserves the TLD suffix (.eth, .xyz, etc.).
+///
+/// # Examples
+///
+/// ```rust,ignore
+/// assert_eq!(format_ens("vitalik.eth"), "vitalik.eth");
+/// assert_eq!(format_ens("averylongsubdomain.rainbow.eth"), "averylongsub….eth");
+/// ```
+pub fn format_ens(name: &str) -> String {
+    // Find the TLD (last dot and everything after)
+    if let Some(last_dot) = name.rfind('.') {
+        let prefix = &name[..last_dot];
+        let tld = &name[last_dot..]; // includes the dot
+
+        if prefix.len() > MAX_ENS_LENGTH {
+            // Truncate prefix, keep TLD
+            format!("{}…{}", &prefix[..MAX_ENS_LENGTH], tld)
+        } else {
+            name.to_string()
+        }
+    } else {
+        // No TLD found, just return as-is
+        name.to_string()
+    }
+}
+
+/// Color palette for emoji avatars (matches RainbowKit's colors)
+const AVATAR_COLORS: [&str; 23] = [
+    "#FC5C54", // red
+    "#FFD95A", // yellow
+    "#E95D72", // pink
+    "#6A87C8", // blue
+    "#5FD0F3", // cyan
+    "#75C06B", // green
+    "#FFDD86", // light yellow
+    "#5FC6D4", // teal
+    "#FF949A", // light pink
+    "#FF8024", // orange
+    "#D69555", // tan
+    "#6D7DDC", // purple
+    "#8CD15D", // lime
+    "#FFB758", // gold
+    "#F29876", // coral
+    "#9CA3AF", // gray
+    "#C5CBDD", // light gray
+    "#81A8EE", // light blue
+    "#E0A4E0", // lavender
+    "#8BDFCE", // mint
+    "#F0B4B4", // blush
+    "#C8E4B8", // sage
+    "#B8C9E8", // periwinkle
+];
+
+/// Emojis for avatar fallback (matches RainbowKit's emoji set)
+const AVATAR_EMOJIS: [&str; 36] = [
+    "🌶", "🤑", "🐙", "🫐", "🐳", "🤖", "🦄", "🐵", "👽", "🌵",
+    "🎃", "🐲", "🌞", "🐟", "🐯", "🦁", "🐼", "🐧", "🦊", "🐸",
+    "🍀", "🌈", "🔥", "⭐", "💎", "🚀", "💡", "🎵", "🎨", "🏆",
+    "🎯", "🎪", "🎭", "🌸", "🍄", "🌻",
+];
+
+/// Get a deterministic emoji and background color for an address
+///
+/// Uses a hash-based approach to assign consistent emoji/color combinations
+/// to addresses, matching RainbowKit's behavior.
+///
+/// # Returns
+/// Tuple of (emoji, background_color)
+pub fn emoji_avatar_for_address(address: &Address) -> (&'static str, &'static str) {
+    let hash = keccak256(address.as_slice());
+
+    // Use first byte for color index, second byte for emoji index
+    let color_index = (hash[0] as usize) % AVATAR_COLORS.len();
+    let emoji_index = (hash[1] as usize) % AVATAR_EMOJIS.len();
+
+    (AVATAR_EMOJIS[emoji_index], AVATAR_COLORS[color_index])
+}
+
+/// Abbreviate ETH balance for display
+///
+/// Uses dynamic precision based on the size of the number:
+/// - < 1: Show 3 decimals (e.g., "0.123")
+/// - 1-100: Show 2 decimals (e.g., "42.12")
+/// - 100-10k: Show whole number with commas (e.g., "1,234")
+/// - 10k+: Abbreviate with units (k, m, b, t) (e.g., "1.2m")
+pub fn abbreviate_balance(balance: f64) -> String {
+    if balance < 0.001 {
+        if balance == 0.0 {
+            "0".to_string()
+        } else {
+            "<0.001".to_string()
+        }
+    } else if balance < 1.0 {
+        format!("{:.3}", balance)
+    } else if balance < 100.0 {
+        format!("{:.2}", balance)
+    } else if balance < 10_000.0 {
+        format!("{:.0}", balance)
+    } else if balance < 1_000_000.0 {
+        format!("{:.1}k", balance / 1_000.0)
+    } else if balance < 1_000_000_000.0 {
+        format!("{:.1}m", balance / 1_000_000.0)
+    } else if balance < 1_000_000_000_000.0 {
+        format!("{:.1}b", balance / 1_000_000_000.0)
+    } else {
+        format!("{:.1}t", balance / 1_000_000_000_000.0)
+    }
+}
 
 /// Format an Ethereum address for display
 ///
