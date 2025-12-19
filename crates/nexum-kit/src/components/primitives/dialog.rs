@@ -4,13 +4,32 @@ use leptos::callback::UnsyncCallback;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 use web_sys::{MouseEvent, KeyboardEvent};
+use crate::theme::DialogBorderRadius;
 
 #[component]
 pub fn Dialog(
     #[prop(into)] open: Signal<bool>,
     #[prop(into)] on_close: UnsyncCallback<()>,
+    /// Custom border radius for this dialog
+    #[prop(optional)] border_radius: Option<DialogBorderRadius>,
+    /// Custom padding for the dialog content (default: 16px)
+    #[prop(optional)] padding: Option<&'static str>,
+    /// Custom bottom padding (defaults to padding value)
+    #[prop(optional)] padding_bottom: Option<&'static str>,
     children: ChildrenFn,
 ) -> impl IntoView {
+    let padding = padding.unwrap_or("16px");
+    let padding_bottom = padding_bottom.unwrap_or(padding);
+
+    // Get border radius CSS value
+    let border_radius_css = match border_radius {
+        Some(DialogBorderRadius::None) => "0px".to_string(),
+        Some(DialogBorderRadius::Small) => "8px".to_string(),
+        Some(DialogBorderRadius::Medium) => "16px".to_string(),
+        Some(DialogBorderRadius::Large) => "24px".to_string(),
+        Some(DialogBorderRadius::Custom(ref v)) => v.clone(),
+        Some(DialogBorderRadius::Theme) | None => "var(--nk-radii-modal, 24px)".to_string(),
+    };
     // Add global ESC key listener when modal is open
     Effect::new(move |_| {
         if open.get() {
@@ -35,16 +54,31 @@ pub fn Dialog(
 
     view! {
         <Portal>
+            // Global keyframes for animations
+            <style>{"
+                @keyframes nk-fadeIn {
+                    from { opacity: 0; }
+                    to { opacity: 1; }
+                }
+                @keyframes nk-slideUp {
+                    from { transform: translateY(100%); }
+                    to { transform: translateY(0); }
+                }
+            "}</style>
             <div
                 class="nk-modal-overlay"
                 style=move || {
                     let display = if open.get() { "flex" } else { "none" };
                     format!(
-                        "position: fixed; top: 0; left: 0; right: 0; bottom: 0; \
+                        "position: fixed; \
+                         top: -200px; left: -200px; right: -200px; bottom: -200px; \
+                         padding: 200px; \
                          display: {}; align-items: center; justify-content: center; \
                          background: var(--nk-colors-modalBackdrop, rgba(0, 0, 0, 0.3)); \
                          backdrop-filter: var(--nk-blurs-modalOverlay, blur(0px)); \
-                         z-index: 999999999; animation: fadeIn 150ms ease;",
+                         z-index: 2147483646; \
+                         animation: nk-fadeIn 150ms ease; \
+                         transform: translateZ(0);",
                         display
                     )
                 }
@@ -61,13 +95,22 @@ pub fn Dialog(
             >
                 <div
                     class="nk-modal-content"
-                    style="background: var(--nk-colors-modalBackground, #FFF); \
-                           border-radius: var(--nk-radii-modal, 24px); \
-                           padding: 24px; max-width: 400px; width: 100%; margin: 16px; \
-                           position: relative; \
-                           box-shadow: var(--nk-shadows-dialog, 0px 8px 32px rgba(0, 0, 0, 0.32)); \
-                           border: 1px solid var(--nk-colors-modalBorder, transparent); \
-                           animation: slideUp 350ms cubic-bezier(0.15, 1.15, 0.6, 1.00), fadeIn 150ms ease;"
+                    style=format!("
+                        background: var(--nk-colors-modalBackground, #FFF);
+                        border-radius: {};
+                        padding: {};
+                        padding-bottom: {};
+                        width: 360px;
+                        max-width: calc(100vw - 32px);
+                        position: relative;
+                        box-shadow: var(--nk-shadows-dialog, 0px 8px 32px rgba(0, 0, 0, 0.32));
+                        border: 1px solid var(--nk-colors-modalBorder, transparent);
+                        display: flex;
+                        flex-direction: column;
+                        overflow: hidden;
+                        box-sizing: border-box;
+                        animation: nk-slideUp 350ms cubic-bezier(0.15, 1.15, 0.6, 1.00), nk-fadeIn 150ms ease;
+                    ", border_radius_css, padding, padding_bottom)
                     on:click=|ev: MouseEvent| {
                         ev.stop_propagation();
                     }

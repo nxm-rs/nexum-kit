@@ -48,6 +48,7 @@ pub enum BoxFontWeight {
     Medium,
     Semibold,
     Bold,
+    Heavy,
 }
 
 impl BoxFontWeight {
@@ -57,6 +58,7 @@ impl BoxFontWeight {
             BoxFontWeight::Medium => "500",
             BoxFontWeight::Semibold => "600",
             BoxFontWeight::Bold => "700",
+            BoxFontWeight::Heavy => "800",
         }
     }
 }
