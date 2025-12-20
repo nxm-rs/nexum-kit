@@ -1,8 +1,10 @@
 //! Account connector traits
 //!
-//! Provides the core `AccountConnector` trait and extension traits for
-//! connecting to Ethereum accounts from various sources (browser extensions,
-//! hardware wallets, WalletConnect, etc.)
+//! Provides the core `AccountConnector` trait for connecting to Ethereum accounts
+//! from various sources (browser extensions, hardware wallets, WalletConnect, etc.)
+//!
+//! EIP-specific functionality (like EIP-1193 events and chain switching) is
+//! provided via extension traits in the `eips` submodule.
 
 use alloy::primitives::Address;
 use async_trait::async_trait;
@@ -10,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use std::fmt::Debug;
 use wasm_bindgen::JsValue;
 
-use crate::config::{AccountError, ChainConfig};
+use crate::config::AccountError;
 
 // ============================================================================
 // Metadata Types
@@ -133,122 +135,4 @@ pub trait AccountConnector: Debug + Send + Sync {
     fn qr_code_uri(&self, wc_uri: &str) -> Option<String> {
         Some(wc_uri.to_string())
     }
-}
-
-// ============================================================================
-// AccountConnectorExt - Chain Operations (Extension Trait)
-// ============================================================================
-
-/// Extension trait for chain operations
-///
-/// Provides methods for switching chains and adding new chains.
-/// Has default implementations using EIP-3326 and EIP-3085.
-#[async_trait(?Send)]
-pub trait AccountConnectorExt: AccountConnector {
-    /// Request chain switch (EIP-3326: wallet_switchEthereumChain)
-    async fn switch_chain(&self, chain_id: u64) -> Result<(), AccountError> {
-        let provider = self.provider()
-            .ok_or(AccountError::NotConnected)?;
-
-        let params = serde_json::json!([{
-            "chainId": format!("0x{:x}", chain_id)
-        }]);
-
-        call_provider_method(&provider, "wallet_switchEthereumChain", params).await
-    }
-
-    /// Add a new chain to the account source (EIP-3085: wallet_addEthereumChain)
-    async fn add_chain(&self, chain: &ChainConfig) -> Result<(), AccountError> {
-        let provider = self.provider()
-            .ok_or(AccountError::NotConnected)?;
-
-        let params = serde_json::json!([chain.to_add_chain_params()]);
-
-        call_provider_method(&provider, "wallet_addEthereumChain", params).await
-    }
-
-    /// Switch to chain, adding it first if not present
-    async fn switch_or_add_chain(&self, chain: &ChainConfig) -> Result<(), AccountError> {
-        match self.switch_chain(chain.id()).await {
-            Ok(()) => Ok(()),
-            Err(AccountError::ChainNotSupported { .. }) => {
-                self.add_chain(chain).await?;
-                self.switch_chain(chain.id()).await
-            }
-            Err(e) => Err(e),
-        }
-    }
-}
-
-// Blanket implementation for all AccountConnector types
-impl<T: AccountConnector + ?Sized> AccountConnectorExt for T {}
-
-// ============================================================================
-// AccountConnectorEvents - Event Subscriptions (Optional)
-// ============================================================================
-
-/// Trait for connectors that support event subscriptions
-///
-/// Not all connectors support events (e.g., some hardware wallets).
-/// This is a separate trait to keep AccountConnector simpler.
-pub trait AccountConnectorEvents: AccountConnector {
-    /// Subscribe to account changes
-    fn on_accounts_changed(&self, callback: Box<dyn Fn(Vec<Address>) + 'static>);
-
-    /// Subscribe to chain changes
-    fn on_chain_changed(&self, callback: Box<dyn Fn(u64) + 'static>);
-
-    /// Subscribe to disconnect events
-    fn on_disconnect(&self, callback: Box<dyn Fn() + 'static>);
-
-    /// Remove all event listeners (for cleanup)
-    fn remove_listeners(&self);
-}
-
-// ============================================================================
-// Helper Functions
-// ============================================================================
-
-/// Call a provider method via EIP-1193 request
-async fn call_provider_method(
-    provider: &JsValue,
-    method: &str,
-    params: serde_json::Value,
-) -> Result<(), AccountError> {
-    use wasm_bindgen::JsCast;
-
-    let request_obj = js_sys::Object::new();
-    js_sys::Reflect::set(&request_obj, &"method".into(), &method.into())
-        .map_err(|e| AccountError::provider(format!("Failed to set method: {:?}", e)))?;
-
-    let params_js = serde_wasm_bindgen::to_value(&params)
-        .map_err(|e| AccountError::provider(format!("Failed to serialize params: {:?}", e)))?;
-    js_sys::Reflect::set(&request_obj, &"params".into(), &params_js)
-        .map_err(|e| AccountError::provider(format!("Failed to set params: {:?}", e)))?;
-
-    let request_fn = js_sys::Reflect::get(provider, &"request".into())
-        .map_err(|e| AccountError::provider(format!("Failed to get request fn: {:?}", e)))?;
-    let request_fn = request_fn
-        .dyn_into::<js_sys::Function>()
-        .map_err(|_| AccountError::provider("request is not a function"))?;
-
-    let promise = request_fn
-        .call1(provider, &request_obj)
-        .map_err(|e| AccountError::from(e))?;
-    let promise = promise
-        .dyn_into::<js_sys::Promise>()
-        .map_err(|_| AccountError::provider("Result is not a promise"))?;
-
-    wasm_bindgen_futures::JsFuture::from(promise)
-        .await
-        .map_err(AccountError::from)?;
-
-    Ok(())
-}
-
-/// Parse a hex chain ID string to u64
-pub fn parse_chain_id(hex_str: &str) -> Result<u64, AccountError> {
-    let hex_str = hex_str.trim_start_matches("0x");
-    u64::from_str_radix(hex_str, 16)
-        .map_err(|e| AccountError::provider(format!("Failed to parse chain ID: {}", e)))
 }

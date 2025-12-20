@@ -94,8 +94,14 @@ pub use config::{
 // Account connector re-exports
 pub use account::{
     AccountConnector,
-    AccountConnectorExt,
     ConnectorMetadata,
     ConnectionMethod,
     MetaMaskConnector,
+    // EIP traits
+    Eip1193Provider,
+    Eip1193ProviderExt,
+    Eip1193Events,
+    Eip3326SwitchChain,
+    Eip3085AddChain,
+    SwitchOrAddChain,
 };

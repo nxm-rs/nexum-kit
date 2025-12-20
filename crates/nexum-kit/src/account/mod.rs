@@ -1,17 +1,22 @@
 pub mod account_connector;
 pub mod connector;
-pub mod eip6963;
 pub mod connectors;
+pub mod eip6963;
+pub mod eips;
 
 // AccountConnector exports (primary API)
 pub use account_connector::{
     AccountConnector,
-    AccountConnectorExt,
-    AccountConnectorEvents,
     ConnectorMetadata,
     DownloadUrls,
     ConnectionMethod,
-    parse_chain_id,
+};
+
+// EIP trait exports
+pub use eips::{
+    Eip1193Provider, Eip1193ProviderExt, Eip1193Events,
+    Eip3326SwitchChain,
+    Eip3085AddChain, SwitchOrAddChain,
 };
 
 // Connector implementations
