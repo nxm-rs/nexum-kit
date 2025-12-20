@@ -1,7 +1,4 @@
 //! Account state management
-//!
-//! Provides the central `AccountState` for managing account connection lifecycle.
-//! Uses Leptos signals for reactive state management.
 
 use std::sync::Arc;
 
@@ -13,45 +10,29 @@ use leptos::prelude::*;
 use crate::account::AccountConnector;
 use crate::config::AccountError;
 
-/// Connection status enum
+/// Connection status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConnectionStatus {
-    /// Not connected to any account
     Disconnected,
-    /// Connection in progress
     Connecting,
-    /// Attempting to reconnect (silent, no UI prompts)
     Reconnecting,
-    /// Successfully connected
     Connected,
 }
 
-/// Combined provider type: Arc<dyn Provider> for Leptos signal compatibility
+/// Provider type for Leptos signal compatibility.
 pub type AccountProvider = Arc<dyn alloy::providers::Provider>;
 
-/// Account state - manages account connection lifecycle
+/// Account state - manages wallet connection lifecycle.
 ///
-/// Central state for all account-related data. Uses Leptos signals for
-/// fine-grained reactivity. This struct is Copy since all fields are signals.
-///
-/// Provides an Alloy provider that combines:
-/// - HTTP transport for blockchain RPC (from config)
-/// - EIP-1193 signer for wallet signing operations
+/// Uses Leptos signals for fine-grained reactivity. This struct is Copy
+/// since all fields are signals.
 #[derive(Clone, Copy)]
 pub struct AccountState {
-    /// Current connection status
     pub status: RwSignal<ConnectionStatus>,
-    /// Connected account address
     pub address: RwSignal<Option<Address>>,
-    /// Current chain
     pub chain: RwSignal<Option<Chain>>,
-    /// ID of the connected connector
-    pub connector_id: RwSignal<Option<&'static str>>,
-    /// Active connector instance
     pub connector: RwSignal<Option<Arc<dyn AccountConnector>>>,
-    /// Alloy provider for blockchain operations
     pub provider: RwSignal<Option<AccountProvider>>,
-    /// Last error that occurred
     pub error: RwSignal<Option<AccountError>>,
 }
 
@@ -62,55 +43,56 @@ impl Default for AccountState {
 }
 
 impl AccountState {
-    /// Create new account state
     pub fn new() -> Self {
         Self {
             status: RwSignal::new(ConnectionStatus::Disconnected),
             address: RwSignal::new(None),
             chain: RwSignal::new(None),
-            connector_id: RwSignal::new(None),
             connector: RwSignal::new(None),
             provider: RwSignal::new(None),
             error: RwSignal::new(None),
         }
     }
 
-    /// Get the Alloy provider if connected
+    /// Get the current connector's ID, if connected.
+    pub fn connector_id(&self) -> Option<&'static str> {
+        self.connector.get().map(|c| c.metadata().id)
+    }
+
     pub fn get_provider(&self) -> Option<AccountProvider> {
         self.provider.get()
     }
 
-    /// Check if currently connected
     pub fn is_connected(&self) -> bool {
         matches!(self.status.get(), ConnectionStatus::Connected)
     }
 
-    /// Check if currently connecting
     pub fn is_connecting(&self) -> bool {
         matches!(self.status.get(), ConnectionStatus::Connecting)
     }
 
-    /// Check if currently reconnecting
     pub fn is_reconnecting(&self) -> bool {
         matches!(self.status.get(), ConnectionStatus::Reconnecting)
     }
 
     /// Connect to an account via a connector.
-    pub async fn connect<F>(&self, connector: Arc<dyn AccountConnector>, rpc_url_fn: F) -> Result<(), AccountError>
+    pub async fn connect<C, F>(&self, connector: Arc<C>, rpc_url_fn: F) -> Result<(), AccountError>
     where
-        F: Fn(Chain) -> Option<String>,
+        C: AccountConnector + 'static,
+        F: Fn(Chain) -> Option<String> + Clone + 'static,
     {
-        // Prevent duplicate connection attempts
         if self.status.get_untracked() == ConnectionStatus::Connecting {
-            log::warn!("Connection already in progress, ignoring duplicate request");
+            log::warn!("Connection already in progress");
             return Err(AccountError::PendingRequest);
         }
 
-        // Already connected to this connector
-        if self.status.get_untracked() == ConnectionStatus::Connected
-            && self.connector_id.get_untracked() == Some(connector.metadata().id) {
-            log::info!("Already connected to {}", connector.metadata().name);
-            return Ok(());
+        if self.status.get_untracked() == ConnectionStatus::Connected {
+            if let Some(current) = self.connector.get_untracked() {
+                if current.metadata().id == connector.metadata().id {
+                    log::info!("Already connected to {}", connector.metadata().name);
+                    return Ok(());
+                }
+            }
         }
 
         log::info!("Connecting to: {}", connector.metadata().name);
@@ -118,9 +100,7 @@ impl AccountState {
         self.error.set(None);
 
         match connector.connect().await {
-            Ok(address) => {
-                self.finalize_connection(connector, address, &rpc_url_fn).await
-            }
+            Ok(address) => self.finalize_connection(connector, address, rpc_url_fn).await,
             Err(e) => {
                 log::error!("Failed to connect: {:?}", e);
                 self.status.set(ConnectionStatus::Disconnected);
@@ -131,82 +111,144 @@ impl AccountState {
     }
 
     /// Attempt silent reconnection (for auto-reconnect).
-    pub async fn reconnect<F>(&self, connector: Arc<dyn AccountConnector>, rpc_url_fn: F) -> Result<(), AccountError>
+    pub async fn reconnect<C, F>(&self, connector: Arc<C>, rpc_url_fn: F) -> Result<(), AccountError>
     where
-        F: Fn(Chain) -> Option<String>,
+        C: AccountConnector + 'static,
+        F: Fn(Chain) -> Option<String> + Clone + 'static,
     {
         log::info!("Attempting silent reconnection to: {}", connector.metadata().name);
         self.status.set(ConnectionStatus::Reconnecting);
         self.error.set(None);
 
         match connector.reconnect().await {
-            Ok(address) => {
-                self.finalize_connection(connector, address, &rpc_url_fn).await
-            }
+            Ok(address) => self.finalize_connection(connector, address, rpc_url_fn).await,
             Err(e) => {
                 log::debug!("Silent reconnection failed: {:?}", e);
                 self.status.set(ConnectionStatus::Disconnected);
-                // Don't set error for silent reconnection failures
                 Err(e)
             }
         }
     }
 
-    async fn finalize_connection<F>(
+    async fn finalize_connection<C, F>(
         &self,
-        connector: Arc<dyn AccountConnector>,
+        connector: Arc<C>,
         address: Address,
-        rpc_url_fn: &F,
+        rpc_url_fn: F,
     ) -> Result<(), AccountError>
     where
-        F: Fn(Chain) -> Option<String>,
+        C: AccountConnector + 'static,
+        F: Fn(Chain) -> Option<String> + Clone + 'static,
     {
-        log::info!("Successfully connected: {:?}", address);
+        log::info!("Connected: {:?}", address);
 
         let chain = connector.chain().await?;
 
         let rpc_url = rpc_url_fn(chain)
             .ok_or_else(|| AccountError::NoRpcConfigured { chain_id: chain.id() })?;
 
-        log::info!("Using RPC URL: {} for chain {:?}", rpc_url, chain);
+        log::info!("Using RPC: {} for {:?}", rpc_url, chain);
 
-        // Create provider with WalletLayer + HTTP transport
         let wallet_layer = connector.wallet_layer();
-        let url: reqwest::Url = rpc_url.parse()
+        let url: reqwest::Url = rpc_url
+            .parse()
             .map_err(|e| AccountError::provider(format!("Invalid RPC URL: {}", e)))?;
-        let provider = ProviderBuilder::new()
-            .layer(wallet_layer)
-            .connect_http(url);
-
-        // Wrap in Arc for Leptos signals
+        let provider = ProviderBuilder::new().layer(wallet_layer).connect_http(url);
         let provider: AccountProvider = Arc::new(provider);
 
+        // Set up EIP-1193 event listeners
+        self.setup_event_listeners(&connector, rpc_url_fn);
+
+        // Update state
         self.address.set(Some(address));
         self.chain.set(Some(chain));
-        self.connector_id.set(Some(connector.metadata().id));
         self.connector.set(Some(connector));
         self.provider.set(Some(provider));
         self.status.set(ConnectionStatus::Connected);
-
-        // TODO: Event listeners should be managed by the connector itself
-        // and exposed via callbacks or signals
 
         log::info!("Connection successful");
         Ok(())
     }
 
-    /// Disconnect from the current account
+    fn setup_event_listeners<C, F>(&self, connector: &Arc<C>, rpc_url_fn: F)
+    where
+        C: AccountConnector + 'static,
+        F: Fn(Chain) -> Option<String> + Clone + 'static,
+    {
+        // Capture signals for use in callbacks
+        let address_signal = self.address;
+        let chain_signal = self.chain;
+        let status_signal = self.status;
+        let provider_signal = self.provider;
+        let connector_signal = self.connector;
+
+        // Account changes
+        connector.on_accounts_changed(Box::new(move |accounts| {
+            log::info!("Accounts changed: {:?}", accounts);
+            if let Some(addr) = accounts.first() {
+                address_signal.set(Some(*addr));
+            } else {
+                // No accounts = disconnected
+                log::info!("No accounts, disconnecting");
+                address_signal.set(None);
+                chain_signal.set(None);
+                connector_signal.set(None);
+                provider_signal.set(None);
+                status_signal.set(ConnectionStatus::Disconnected);
+            }
+        }));
+
+        // Chain changes - need to rebuild provider with new RPC
+        let connector_for_chain = connector.clone();
+        let rpc_url_fn_clone = rpc_url_fn.clone();
+        connector.on_chain_changed(Box::new(move |chain| {
+            log::info!("Chain changed: {:?}", chain);
+            chain_signal.set(Some(chain));
+
+            // Rebuild provider for new chain
+            if let Some(rpc_url) = rpc_url_fn_clone(chain) {
+                if let Ok(url) = rpc_url.parse::<reqwest::Url>() {
+                    let wallet_layer = connector_for_chain.wallet_layer();
+                    let new_provider = ProviderBuilder::new().layer(wallet_layer).connect_http(url);
+                    provider_signal.set(Some(Arc::new(new_provider)));
+                    log::info!("Provider rebuilt for chain {:?}", chain);
+                }
+            } else {
+                log::warn!("No RPC URL configured for chain {:?}", chain);
+            }
+        }));
+
+        // Disconnect event
+        connector.on_disconnect(Box::new(move |info| {
+            log::info!(
+                "Disconnect event: {} (code: {:?})",
+                info.message.as_deref().unwrap_or("unknown"),
+                info.code
+            );
+            address_signal.set(None);
+            chain_signal.set(None);
+            connector_signal.set(None);
+            provider_signal.set(None);
+            status_signal.set(ConnectionStatus::Disconnected);
+        }));
+
+        // Connect event (reconnection)
+        let chain_signal_connect = self.chain;
+        connector.on_connect(Box::new(move |info| {
+            log::info!("Connect event: {:?}", info.chain);
+            chain_signal_connect.set(Some(info.chain));
+        }));
+    }
+
     pub async fn disconnect(&self) -> Result<(), AccountError> {
         log::info!("Disconnecting");
 
-        // Call connector's disconnect if available
         if let Some(connector) = self.connector.get_untracked() {
             let _ = connector.disconnect().await;
         }
 
         self.address.set(None);
         self.chain.set(None);
-        self.connector_id.set(None);
         self.connector.set(None);
         self.provider.set(None);
         self.error.set(None);
@@ -216,14 +258,10 @@ impl AccountState {
     }
 }
 
-/// Provide account state to the component tree
 pub fn provide_account_state(state: AccountState) {
     provide_context(state);
 }
 
-/// Access account state from any component
-///
-/// Panics if called outside of a NexumKitProvider.
 pub fn account_state() -> AccountState {
     expect_context::<AccountState>()
 }
