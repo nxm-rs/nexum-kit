@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use leptos::prelude::*;
 use leptos::callback::{Callback, UnsyncCallback};
 use leptos::task::spawn_local;
@@ -8,7 +10,8 @@ use nexum_kit::state::modal::use_modal_state;
 use nexum_kit::hooks::{use_ens_name, use_ens_avatar, use_ens_address};
 use nexum_kit::utils::{format_ens, emoji_avatar_for_address};
 use nexum_kit::theme::{LightTheme, DarkTheme, MidnightTheme, ThemeOptions, BorderRadius, FontStack, OverlayBlur};
-use nexum_kit::config::chains;
+use nexum_kit::config::{chains, ConnectorGroup};
+use nexum_kit::{MetaMaskConnector};
 use alloy::signers::Signer;
 use alloy::dyn_abi::eip712::TypedData;
 use alloy::primitives::Address;
@@ -85,6 +88,10 @@ fn App() -> impl IntoView {
         .chain(chains::arbitrum())
         .chain(chains::optimism())
         .chain(chains::gnosis())
+        // Configure connectors for auto-reconnect support
+        .connector_group(ConnectorGroup::popular(vec![
+            Arc::new(MetaMaskConnector::new()),
+        ]))
         .build();
 
     // Create theme options with blur enabled
