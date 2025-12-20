@@ -1,8 +1,8 @@
 # Query Cache Architecture Design
 
-**Status:** Draft
+**Status:** In Progress (Phase 4 Complete)
 **Date:** 2025-12-20
-**Author:** Claude
+**Updated:** 2025-12-20
 
 ## Overview
 
@@ -94,385 +94,31 @@ AccountState.provider
 
 ### 1.1 Core Types
 
-```rust
-/// Unique identifier for a cached query
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum QueryKey {
-    /// Balance for an address on a specific chain
-    Balance { chain_id: u64, address: Address },
-
-    /// ENS name for an address (always mainnet)
-    EnsName { address: Address },
-
-    /// ENS avatar URL for an address
-    EnsAvatar { address: Address },
-
-    /// ENS address resolution
-    EnsAddress { name: String },
-
-    /// Block number for a chain
-    BlockNumber { chain_id: u64 },
-
-    /// Custom query with string key
-    Custom(String),
-}
-
-/// Cache entry with metadata
-#[derive(Clone)]
-pub struct CacheEntry<T> {
-    /// The cached data
-    pub data: T,
-
-    /// When this entry was fetched
-    pub fetched_at: Instant,
-
-    /// When this entry becomes stale (triggers background refetch)
-    pub stale_at: Instant,
-
-    /// When this entry expires (must refetch before use)
-    pub expires_at: Option<Instant>,
-}
-
-/// Query state exposed to components
-#[derive(Clone, Copy)]
-pub struct QueryState<T: Clone + 'static> {
-    /// The current data (may be stale)
-    pub data: Signal<Option<T>>,
-
-    /// Whether we're currently fetching
-    pub is_fetching: Signal<bool>,
-
-    /// Whether the data is stale (background refetch in progress)
-    pub is_stale: Signal<bool>,
-
-    /// Last error, if any
-    pub error: Signal<Option<QueryError>>,
-
-    /// Manually trigger a refetch
-    pub refetch: Callback<()>,
-}
-
-/// Configuration for a query
-#[derive(Clone)]
-pub struct QueryOptions {
-    /// Time until data is considered stale (default: 30s)
-    pub stale_time: Duration,
-
-    /// Time until cached data expires completely (default: 5min)
-    pub cache_time: Duration,
-
-    /// Refetch when window regains focus (default: true)
-    pub refetch_on_focus: bool,
-
-    /// Refetch interval (default: None)
-    pub refetch_interval: Option<Duration>,
-
-    /// Retry failed queries (default: 3)
-    pub retry_count: u32,
-
-    /// Retry delay (default: 1s, doubles each retry)
-    pub retry_delay: Duration,
-}
-
-impl Default for QueryOptions {
-    fn default() -> Self {
-        Self {
-            stale_time: Duration::from_secs(30),
-            cache_time: Duration::from_secs(300),
-            refetch_on_focus: true,
-            refetch_interval: None,
-            retry_count: 3,
-            retry_delay: Duration::from_secs(1),
-        }
-    }
-}
-```
+✅ **IMPLEMENTED** - See `crates/nexum-kit/src/query/`:
+- `key.rs` - `QueryKey` enum
+- `state.rs` - `CacheEntry<T>`, `QueryState<T>`, `QueryOptions`
+- `error.rs` - `QueryError`
 
 ### 1.2 QueryCache Implementation
 
-```rust
-/// Central query cache manager
-///
-/// Provided via Leptos context, manages all cached queries.
-/// This replaces TanStack Query in the React/RainbowKit stack.
-#[derive(Clone)]
-pub struct QueryCache {
-    /// The cache store (type-erased for flexibility)
-    cache: Rc<RefCell<HashMap<QueryKey, Box<dyn Any>>>>,
+✅ **IMPLEMENTED** - See `crates/nexum-kit/src/query/cache.rs`
 
-    /// Track in-flight requests for deduplication
-    in_flight: Rc<RefCell<HashMap<QueryKey, InFlightRequest>>>,
-
-    /// Default options for queries
-    default_options: QueryOptions,
-
-    /// Subscribers for cache invalidation notifications
-    subscribers: Rc<RefCell<HashMap<QueryKey, Vec<Callback<()>>>>>,
-}
-
-struct InFlightRequest {
-    /// Senders waiting for this request to complete
-    waiters: Vec<oneshot::Sender<Result<Box<dyn Any>, QueryError>>>,
-}
-
-impl QueryCache {
-    pub fn new() -> Self {
-        Self {
-            cache: Rc::new(RefCell::new(HashMap::new())),
-            in_flight: Rc::new(RefCell::new(HashMap::new())),
-            default_options: QueryOptions::default(),
-            subscribers: Rc::new(RefCell::new(HashMap::new())),
-        }
-    }
-
-    /// Get cached data if available and not expired
-    pub fn get<T: Clone + 'static>(&self, key: &QueryKey) -> Option<CacheEntry<T>> {
-        let cache = self.cache.borrow();
-        cache.get(key)
-            .and_then(|entry| entry.downcast_ref::<CacheEntry<T>>())
-            .filter(|entry| {
-                // Check if expired
-                entry.expires_at.map_or(true, |exp| Instant::now() < exp)
-            })
-            .cloned()
-    }
-
-    /// Set cached data
-    pub fn set<T: Clone + 'static>(&self, key: QueryKey, data: T, options: &QueryOptions) {
-        let now = Instant::now();
-        let entry = CacheEntry {
-            data,
-            fetched_at: now,
-            stale_at: now + options.stale_time,
-            expires_at: Some(now + options.cache_time),
-        };
-
-        self.cache.borrow_mut().insert(key.clone(), Box::new(entry));
-
-        // Notify subscribers
-        if let Some(subs) = self.subscribers.borrow().get(&key) {
-            for callback in subs {
-                callback.run(());
-            }
-        }
-    }
-
-    /// Invalidate a specific query
-    pub fn invalidate(&self, key: &QueryKey) {
-        self.cache.borrow_mut().remove(key);
-
-        // Notify subscribers to refetch
-        if let Some(subs) = self.subscribers.borrow().get(key) {
-            for callback in subs {
-                callback.run(());
-            }
-        }
-    }
-
-    /// Invalidate queries matching a predicate
-    pub fn invalidate_matching<F: Fn(&QueryKey) -> bool>(&self, predicate: F) {
-        let keys_to_remove: Vec<_> = self.cache.borrow()
-            .keys()
-            .filter(|k| predicate(k))
-            .cloned()
-            .collect();
-
-        for key in keys_to_remove {
-            self.invalidate(&key);
-        }
-    }
-
-    /// Invalidate all queries for a specific chain (e.g., on chain switch)
-    pub fn invalidate_chain(&self, chain_id: u64) {
-        self.invalidate_matching(|key| match key {
-            QueryKey::Balance { chain_id: cid, .. } => *cid == chain_id,
-            QueryKey::BlockNumber { chain_id: cid } => *cid == chain_id,
-            _ => false,
-        });
-    }
-
-    /// Check if a request is already in flight
-    pub fn is_fetching(&self, key: &QueryKey) -> bool {
-        self.in_flight.borrow().contains_key(key)
-    }
-
-    /// Register as waiting for an in-flight request
-    pub fn wait_for_inflight<T: Clone + 'static>(
-        &self,
-        key: &QueryKey,
-    ) -> Option<oneshot::Receiver<Result<T, QueryError>>> {
-        let mut in_flight = self.in_flight.borrow_mut();
-
-        if let Some(request) = in_flight.get_mut(key) {
-            let (tx, rx) = oneshot::channel();
-            request.waiters.push(tx);
-            Some(rx)
-        } else {
-            None
-        }
-    }
-
-    /// Mark a request as in-flight
-    pub fn mark_fetching(&self, key: QueryKey) {
-        self.in_flight.borrow_mut().insert(key, InFlightRequest {
-            waiters: Vec::new(),
-        });
-    }
-
-    /// Complete an in-flight request, notifying all waiters
-    pub fn complete_fetch<T: Clone + 'static>(
-        &self,
-        key: &QueryKey,
-        result: Result<T, QueryError>,
-    ) {
-        if let Some(request) = self.in_flight.borrow_mut().remove(key) {
-            for waiter in request.waiters {
-                let _ = waiter.send(result.clone());
-            }
-        }
-    }
-}
-```
+Key implementation notes:
+- Uses `Arc<RwLock<>>` instead of `Rc<RefCell<>>` for thread-safety (Leptos context requires `Send + Sync`)
+- Uses `web_time::Instant` for WASM-compatible timestamps
+- In-flight tracking provides `is_fetching()` check - callers skip fetching if already in-flight
+- Full waiter channel deduplication (subscribers receiving result) deferred - simple polling approach for now
 
 ### 1.3 Query Context Function
 
-Following the idiomatic Rust naming convention from ARCHITECTURE_PLAN.md (no `use_` prefix):
+✅ **IMPLEMENTED** - See `crates/nexum-kit/src/query/mod.rs`
 
-```rust
-/// Create a cached query with automatic fetching and caching
-///
-/// This is the low-level query primitive. Most users should use
-/// the specialized context functions like `balance()`, `ens_name()`, etc.
-///
-/// # Example
-/// ```rust
-/// // Low-level query (rarely needed directly)
-/// let balance = query(
-///     move || QueryKey::Balance {
-///         chain_id: chain_id.get(),
-///         address: address.get()?
-///     },
-///     move |key| async move {
-///         let QueryKey::Balance { address, .. } = key else { unreachable!() };
-///         provider.get_balance(address).await
-///     },
-///     QueryOptions::default(),
-/// );
-///
-/// view! {
-///     <Show when=move || balance.is_fetching.get()>
-///         "Loading..."
-///     </Show>
-///     {move || balance.data.get().map(|b| format!("{} ETH", b))}
-/// }
-/// ```
-pub fn query<T, K, F, Fut>(
-    key_fn: K,
-    fetch_fn: F,
-    options: QueryOptions,
-) -> QueryState<T>
-where
-    T: Clone + 'static,
-    K: Fn() -> Option<QueryKey> + 'static,
-    F: Fn(QueryKey) -> Fut + Clone + 'static,
-    Fut: Future<Output = Result<T, QueryError>> + 'static,
-{
-    let cache = expect_context::<QueryCache>();
-
-    let data = RwSignal::new(None::<T>);
-    let is_fetching = RwSignal::new(false);
-    let is_stale = RwSignal::new(false);
-    let error = RwSignal::new(None::<QueryError>);
-
-    let refetch = Callback::new({
-        let cache = cache.clone();
-        let fetch_fn = fetch_fn.clone();
-        let options = options.clone();
-
-        move |_| {
-            let Some(key) = key_fn() else { return };
-
-            // Check if already fetching
-            if cache.is_fetching(&key) {
-                return;
-            }
-
-            let cache = cache.clone();
-            let fetch_fn = fetch_fn.clone();
-            let options = options.clone();
-            let key_clone = key.clone();
-
-            cache.mark_fetching(key.clone());
-            is_fetching.set(true);
-
-            spawn_local(async move {
-                let result = fetch_fn(key_clone.clone()).await;
-
-                match &result {
-                    Ok(value) => {
-                        cache.set(key_clone.clone(), value.clone(), &options);
-                        data.set(Some(value.clone()));
-                        error.set(None);
-                        is_stale.set(false);
-                    }
-                    Err(e) => {
-                        error.set(Some(e.clone()));
-                    }
-                }
-
-                cache.complete_fetch(&key_clone, result);
-                is_fetching.set(false);
-            });
-        }
-    });
-
-    // Effect to handle key changes and initial fetch
-    Effect::new({
-        let cache = cache.clone();
-        let options = options.clone();
-        let refetch = refetch.clone();
-
-        move |_| {
-            let Some(key) = key_fn() else {
-                data.set(None);
-                return;
-            };
-
-            // Check cache first
-            if let Some(entry) = cache.get::<T>(&key) {
-                data.set(Some(entry.data.clone()));
-
-                // Check if stale
-                if Instant::now() >= entry.stale_at {
-                    is_stale.set(true);
-                    refetch.run(());
-                }
-            } else {
-                // Not in cache, fetch
-                refetch.run(());
-            }
-        }
-    });
-
-    // Optional: refetch on window focus
-    if options.refetch_on_focus {
-        // TODO: Add window focus listener
-    }
-
-    // Optional: refetch interval
-    if let Some(interval) = options.refetch_interval {
-        // TODO: Add interval timer
-    }
-
-    QueryState {
-        data: data.into(),
-        is_fetching: is_fetching.into(),
-        is_stale: is_stale.into(),
-        error: error.into(),
-        refetch,
-    }
-}
-```
+Key implementation notes:
+- Uses `StoredValue` for options/cache to avoid move issues in closures
+- Closures require `Send + Sync` bounds for Leptos `Callback`
+- Effect handles initial fetch and re-fetch on key changes
+- Deduplication via `is_fetching()` check before starting new fetch
+- Stale-while-revalidate: returns cached data immediately, refetches in background if stale
 
 ### 1.4 Context Functions (Idiomatic Rust API)
 
@@ -624,183 +270,60 @@ pub fn ens_avatar(
 
 ## Part 2: RpcCacheLayer (Provider Layer)
 
-### 2.1 WASM-Compatible Cache Layer
+### 2.1 WASM-Compatible Cache Layer (ProviderLayer)
+
+✅ **IMPLEMENTED** - See `crates/nexum-kit/src/provider/cache.rs`
+
+Key implementation notes:
+- Uses alloy's `ProviderLayer<P, N>` trait pattern for WASM compatibility
+- Custom LRU cache implementation (no external dependency, WASM-safe)
+- Uses `Arc<RwLock<>>` for thread-safety with `web_time::Instant` for timestamps
+- Caches immutable methods at Provider level:
+  - `get_transaction_by_hash`
+  - `get_transaction_receipt`
+  - `get_logs` (only when filter has specific block hash)
+- Delegates state-changing methods (balance, nonce, code) to inner provider
+- Uses `keccak256` for params hashing
+- Shared cache persists across chain switches via `AccountState`
+
+### 2.2 Request Deduplication Layer (ProviderLayer)
+
+✅ **IMPLEMENTED** - See `crates/nexum-kit/src/provider/dedup.rs`
+
+Key implementation notes:
+- Uses alloy's `ProviderLayer<P, N>` trait pattern with fan-out support
+- When multiple components request the same data simultaneously:
+  1. First request (primary) makes the actual RPC call
+  2. Subsequent requests (secondary) wait on a shared result
+  3. When RPC completes, all waiters receive the response
+  4. Entry is cleaned up when all waiters have received the result
+- Uses `CachedResult` wrapper for fan-out (since `TransportError` doesn't implement Clone)
+- `yield_now()` for WASM-compatible async yielding in polling loop
+- Thread-safe with `Arc<RwLock<>>`
+
+### 2.3 Integration with AccountState
+
+✅ **IMPLEMENTED** - Layers are now integrated into `AccountState`:
 
 ```rust
-/// WASM-compatible RPC response cache layer
-///
-/// Caches immutable RPC responses (past blocks only).
-/// Does NOT cache queries with block tags like "latest", "pending".
-pub struct RpcCacheLayer {
-    cache: Rc<RefCell<LruCache<CacheKey, CachedResponse>>>,
+// In AccountState - layers are stored as StoredValue for persistence
+pub struct AccountState {
+    // ... existing signals ...
+    cache_layer: StoredValue<CacheLayer>,
+    dedup_layer: StoredValue<DeduplicationProviderLayer>,
 }
 
-#[derive(Clone, Hash, PartialEq, Eq)]
-struct CacheKey {
-    method: String,
-    params_hash: B256,
-}
-
-#[derive(Clone)]
-struct CachedResponse {
-    data: String,  // JSON response
-    cached_at: Instant,
-}
-
-impl RpcCacheLayer {
-    pub fn new(max_entries: usize) -> Self {
-        Self {
-            cache: Rc::new(RefCell::new(LruCache::new(
-                NonZeroUsize::new(max_entries).unwrap()
-            ))),
-        }
-    }
-
-    /// Check if a method should be cached
-    fn is_cacheable(method: &str, params: &[u8]) -> bool {
-        // Only cache these methods
-        let cacheable_methods = [
-            "eth_getBalance",
-            "eth_getCode",
-            "eth_getStorageAt",
-            "eth_getTransactionByHash",
-            "eth_getTransactionReceipt",
-            "eth_getBlockByHash",
-            "eth_call",
-        ];
-
-        if !cacheable_methods.contains(&method) {
-            return false;
-        }
-
-        // Don't cache if params contain block tags
-        let params_str = String::from_utf8_lossy(params);
-        let has_block_tag = params_str.contains("\"latest\"")
-            || params_str.contains("\"pending\"")
-            || params_str.contains("\"earliest\"")
-            || params_str.contains("\"safe\"")
-            || params_str.contains("\"finalized\"");
-
-        !has_block_tag
-    }
-
-    fn cache_key(method: &str, params: &[u8]) -> CacheKey {
-        let mut hasher = Keccak256::new();
-        hasher.update(method.as_bytes());
-        hasher.update(params);
-
-        CacheKey {
-            method: method.to_string(),
-            params_hash: B256::from_slice(&hasher.finalize()),
-        }
-    }
-}
-
-impl<S> tower::Layer<S> for RpcCacheLayer {
-    type Service = RpcCacheService<S>;
-
-    fn layer(&self, inner: S) -> Self::Service {
-        RpcCacheService {
-            inner,
-            cache: self.cache.clone(),
-        }
-    }
-}
-
-pub struct RpcCacheService<S> {
-    inner: S,
-    cache: Rc<RefCell<LruCache<CacheKey, CachedResponse>>>,
-}
-
-impl<S> tower::Service<RequestPacket> for RpcCacheService<S>
-where
-    S: tower::Service<RequestPacket, Response = ResponsePacket>,
-{
-    type Response = ResponsePacket;
-    type Error = S::Error;
-    type Future = /* ... */;
-
-    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        self.inner.poll_ready(cx)
-    }
-
-    fn call(&mut self, req: RequestPacket) -> Self::Future {
-        let method = req.method();
-        let params = req.params_bytes();
-
-        // Check cache
-        if Self::is_cacheable(method, params) {
-            let key = Self::cache_key(method, params);
-
-            if let Some(cached) = self.cache.borrow_mut().get(&key) {
-                // Return cached response
-                return Box::pin(async move {
-                    Ok(ResponsePacket::from_json(&cached.data))
-                });
-            }
-        }
-
-        // Not cached, make request
-        let cache = self.cache.clone();
-        let fut = self.inner.call(req);
-
-        Box::pin(async move {
-            let response = fut.await?;
-
-            // Cache the response
-            if Self::is_cacheable(method, params) && response.is_success() {
-                let key = Self::cache_key(method, params);
-                cache.borrow_mut().put(key, CachedResponse {
-                    data: response.to_json(),
-                    cached_at: Instant::now(),
-                });
-            }
-
-            Ok(response)
-        })
-    }
-}
+// In finalize_connection - provider built with layers
+let cache_layer = self.cache_layer.get_value();
+let dedup_layer = self.dedup_layer.get_value();
+let provider = ProviderBuilder::new()
+    .layer(dedup_layer)
+    .layer(cache_layer)
+    .layer(wallet_layer)
+    .connect_http(url);
 ```
 
-### 2.2 Request Deduplication Layer
-
-```rust
-/// Deduplicates identical in-flight requests
-///
-/// If two components request the same data simultaneously,
-/// only one RPC call is made and both receive the result.
-pub struct DeduplicationLayer {
-    in_flight: Rc<RefCell<HashMap<RequestKey, InFlightRequest>>>,
-}
-
-#[derive(Clone, Hash, PartialEq, Eq)]
-struct RequestKey {
-    method: String,
-    params_hash: B256,
-}
-
-struct InFlightRequest {
-    waiters: Vec<oneshot::Sender<ResponsePacket>>,
-}
-
-impl<S> tower::Layer<S> for DeduplicationLayer {
-    type Service = DeduplicationService<S>;
-
-    fn layer(&self, inner: S) -> Self::Service {
-        DeduplicationService {
-            inner,
-            in_flight: self.in_flight.clone(),
-        }
-    }
-}
-
-impl<S> tower::Service<RequestPacket> for DeduplicationService<S>
-where
-    S: tower::Service<RequestPacket, Response = ResponsePacket>,
-{
-    // ... implementation similar to QueryClient's deduplication
-}
-```
+The layers are also applied when the provider is rebuilt on chain change.
 
 ---
 
@@ -808,42 +331,25 @@ where
 
 ### 3.1 Provider Setup
 
-Following the pattern from ARCHITECTURE_PLAN.md, provider creation happens in `AccountState.finalize_connection`:
+✅ **IMPLEMENTED** - Layers are integrated with AccountState. See `crates/nexum-kit/src/state/account.rs`:
 
 ```rust
-// In AccountState
-async fn finalize_connection<C, F, S>(
-    &self,
-    connector: Arc<C>,
-    address: Address,
-    rpc_url_fn: F,
-    storage: Option<&S>,
-    rpc_cache: &RpcCacheLayer,      // NEW: Pass cache layer
-    dedup_layer: &DeduplicationLayer, // NEW: Pass dedup layer
-) -> Result<(), AccountError>
-where
-    C: AccountConnector + 'static,
-    F: Fn(Chain) -> Option<String> + Clone + 'static,
-    S: Storage + ?Sized,
-{
-    let chain = connector.chain().await?;
-    let rpc_url = rpc_url_fn(chain)?;
+// AccountState creates providers with caching and deduplication layers
+let cache_layer = self.cache_layer.get_value();
+let dedup_layer = self.dedup_layer.get_value();
+let provider = ProviderBuilder::new()
+    .layer(dedup_layer)       // Deduplicate parallel requests (fan-out)
+    .layer(cache_layer)       // Cache immutable RPC responses
+    .layer(wallet_layer)      // Route wallet ops to EIP-1193
+    .connect_http(url);
 
-    let wallet_layer = connector.wallet_layer();
-    let url: reqwest::Url = rpc_url.parse()?;
-
-    // Build provider with cache layers
-    let provider = ProviderBuilder::new()
-        .layer(rpc_cache.clone())      // Cache RPC responses
-        .layer(dedup_layer.clone())    // Deduplicate parallel requests
-        .layer(wallet_layer)           // Route wallet ops to EIP-1193
-        .connect_http(url);
-
-    let provider: AccountProvider = Arc::new(provider);
-
-    // ... rest of finalize_connection
-}
+let provider: AccountProvider = Arc::new(provider);
 ```
+
+The same layer configuration is applied:
+- In `finalize_connection` (initial connection)
+- In `finalize_connection_dyn` (dynamic connector version)
+- In `on_chain_changed` handlers (when chain switches)
 
 ### 3.2 Context Setup
 
@@ -1023,10 +529,11 @@ crates/nexum-kit/src/
 │   ├── state.rs             # QueryState, CacheEntry, QueryOptions
 │   └── error.rs             # QueryError
 │
-├── provider/                 # NEW: Provider layers
+├── provider/                 # Provider layers (ProviderLayer pattern)
 │   ├── mod.rs
-│   ├── rpc_cache.rs         # RpcCacheLayer (WASM-compatible)
-│   └── dedup.rs             # DeduplicationLayer
+│   ├── cache.rs             # CacheLayer (WASM-compatible, ProviderLayer)
+│   ├── dedup.rs             # DeduplicationProviderLayer (fan-out)
+│   └── client.rs            # HTTP provider creation utilities
 │
 ├── context/                  # Context functions (idiomatic Rust API)
 │   ├── mod.rs               # Re-exports all context functions
@@ -1124,30 +631,32 @@ fn block_number() -> QueryState<u64>;
 
 ### v1 Scope (Core Caching)
 
-1. **Phase 1: QueryClient Core**
-   - [ ] QueryKey enum
-   - [ ] CacheEntry, QueryState, QueryOptions types
-   - [ ] QueryClient basic implementation (get, set, invalidate)
-   - [ ] In-flight request tracking for deduplication
-   - [ ] Provide via NexumKitProvider context
+1. **Phase 1: QueryCache Core** ✅ COMPLETE
+   - [x] QueryKey enum
+   - [x] CacheEntry, QueryState, QueryOptions types
+   - [x] QueryError enum
+   - [x] QueryCache basic implementation (get, set, invalidate)
+   - [x] Basic in-flight request tracking (is_fetching, mark_fetching, mark_complete)
+   - [x] Provide via NexumKitProvider context
 
-2. **Phase 2: use_query Hook**
-   - [ ] Basic hook with caching
-   - [ ] Request deduplication (wait for in-flight)
-   - [ ] Stale-while-revalidate pattern
-   - [ ] Manual refetch callback
+2. **Phase 2: query() Context Function** ✅ COMPLETE
+   - [x] Basic query function with caching
+   - [x] Request deduplication via in-flight check (skip fetch if already fetching)
+   - [x] Stale-while-revalidate pattern
+   - [x] Manual refetch callback
 
-3. **Phase 3: Provider Layers**
-   - [ ] RpcCacheLayer (WASM-compatible, LRU, block-aware)
-   - [ ] DeduplicationLayer for RPC requests
-   - [ ] Integration with AccountState provider creation
+3. **Phase 3: Provider Layers** ✅ COMPLETE
+   - [x] CacheLayer as ProviderLayer (WASM-compatible, LRU, block-aware)
+   - [x] DeduplicationProviderLayer with fan-out support
+   - [x] Integration with AccountState (layers stored in StoredValue, applied to all providers)
 
-4. **Phase 4: Context Functions (Breaking Change)**
-   - [ ] Create `context/` module with new API
-   - [ ] Implement `balance()` using QueryCache
-   - [ ] Implement `ens_name()` using QueryCache
-   - [ ] Implement `ens_avatar()` using QueryCache
-   - [ ] Remove old `hooks/` module (breaking change)
+4. **Phase 4: Context Functions (Breaking Change)** ✅ COMPLETE
+   - [x] Create `context/` module with new API
+   - [x] Implement `balance()` using QueryCache
+   - [x] Implement `ens_name()` using QueryCache
+   - [x] Implement `ens_address()` using QueryCache
+   - [x] Implement `ens_avatar()` using QueryCache
+   - [x] Remove old `hooks/` module (breaking change)
 
 5. **Phase 5: Cache Invalidation**
    - [ ] Invalidate on chain switch
