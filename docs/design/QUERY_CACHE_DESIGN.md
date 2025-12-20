@@ -1,6 +1,6 @@
 # Query Cache Architecture Design
 
-**Status:** In Progress (Phase 4 Complete)
+**Status:** In Progress (Phase 5 Complete)
 **Date:** 2025-12-20
 **Updated:** 2025-12-20
 
@@ -657,11 +657,22 @@ fn block_number() -> QueryState<u64>;
    - [x] Implement `ens_address()` using QueryCache
    - [x] Implement `ens_avatar()` using QueryCache
    - [x] Remove old `hooks/` module (breaking change)
+   - [x] Migrate `ConnectButton` to use `balance()` context function
 
-5. **Phase 5: Cache Invalidation**
-   - [ ] Invalidate on chain switch
-   - [ ] Invalidate on account change
-   - [ ] Invalidate after transaction sent
+5. **Phase 5: Cache Invalidation** ✅ COMPLETE
+   - [x] Invalidate on chain switch (Effect in NexumKitProvider)
+   - [x] Invalidate on account change (Effect in NexumKitProvider)
+   - [ ] Invalidate after transaction sent (deferred - requires transaction hook integration)
+
+### Component Integration
+
+The following components now use the QueryCache via context functions:
+
+| Component | Context Function | Benefit |
+|-----------|------------------|---------|
+| `ConnectButton` | `balance()` | Cached balance display, deduplication across multiple buttons |
+| `EnsDemo` (example) | `ens_name()`, `ens_avatar()`, `ens_address()` | Cached ENS lookups |
+| `DemoSection` (example) | `ens_name()`, `ens_avatar()` | Cached ENS for connected account |
 
 ### v2 Scope (Advanced Features - Deferred)
 
