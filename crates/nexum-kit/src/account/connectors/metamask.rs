@@ -2,6 +2,7 @@ use crate::account::account_connector::{
     AccountConnector, ConnectorMetadata, DownloadUrls, ConnectionMethod,
 };
 use crate::account::connector::{get_injected_provider, is_metamask, ProviderFlag};
+use crate::account::eips::eip1193::{Eip1193Provider, Eip1193ProviderExt};
 use crate::config::AccountError;
 use crate::provider::Eip1193;
 use alloy::primitives::Address;
@@ -10,7 +11,6 @@ use alloy::network::Ethereum;
 use alloy_eip1193::Eip1193Transport;
 use async_trait::async_trait;
 use wasm_bindgen::prelude::*;
-use wasm_bindgen::JsCast;
 
 /// MetaMask wallet connector
 ///
@@ -50,6 +50,13 @@ impl MetaMaskConnector {
 impl Default for MetaMaskConnector {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+// MetaMask is an injected provider, so it implements Eip1193Provider
+impl Eip1193Provider for MetaMaskConnector {
+    fn eip1193_provider(&self) -> Option<JsValue> {
+        self.get_ethereum()
     }
 }
 
@@ -139,37 +146,8 @@ impl AccountConnector for MetaMaskConnector {
     }
 
     async fn chain_id(&self) -> Result<u64, AccountError> {
-        let ethereum = self
-            .get_ethereum()
-            .ok_or(AccountError::NotConnected)?;
-
-        // Call eth_chainId
-        let request_obj = js_sys::Object::new();
-        js_sys::Reflect::set(&request_obj, &"method".into(), &"eth_chainId".into())
-            .map_err(|e| AccountError::provider(format!("Failed to create request: {:?}", e)))?;
-        js_sys::Reflect::set(&request_obj, &"params".into(), &js_sys::Array::new())
-            .map_err(|e| AccountError::provider(format!("Failed to set params: {:?}", e)))?;
-
-        let request_fn = js_sys::Reflect::get(&ethereum, &"request".into())
-            .map_err(|e| AccountError::provider(format!("Failed to get request fn: {:?}", e)))?;
-        let request_fn = request_fn
-            .dyn_into::<js_sys::Function>()
-            .map_err(|_| AccountError::provider("request is not a function"))?;
-
-        let promise = request_fn
-            .call1(&ethereum, &request_obj)
-            .map_err(AccountError::from)?;
-        let promise = promise
-            .dyn_into::<js_sys::Promise>()
-            .map_err(|_| AccountError::provider("Result is not a promise"))?;
-
-        let result = wasm_bindgen_futures::JsFuture::from(promise).await
-            .map_err(AccountError::from)?;
-
-        let chain_id_hex = result.as_string()
-            .ok_or_else(|| AccountError::provider("Chain ID is not a string"))?;
-
-        crate::account::account_connector::parse_chain_id(&chain_id_hex)
+        // Use the Eip1193ProviderExt blanket implementation
+        self.eth_chain_id().await
     }
 
     fn preferred_method(&self) -> ConnectionMethod {
