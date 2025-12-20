@@ -9,6 +9,7 @@ use leptos::prelude::*;
 
 use crate::account::AccountConnector;
 use crate::config::{AccountError, Storage, storage_keys};
+use crate::provider::{CacheLayer, DeduplicationProviderLayer};
 
 /// Connection status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,7 +26,7 @@ pub type AccountProvider = Arc<dyn alloy::providers::Provider>;
 /// Account state - manages wallet connection lifecycle.
 ///
 /// Uses Leptos signals for fine-grained reactivity. This struct is Copy
-/// since all fields are signals.
+/// since all fields are signals or stored values.
 #[derive(Clone, Copy)]
 pub struct AccountState {
     pub status: RwSignal<ConnectionStatus>,
@@ -34,6 +35,10 @@ pub struct AccountState {
     pub connector: RwSignal<Option<Arc<dyn AccountConnector>>>,
     pub provider: RwSignal<Option<AccountProvider>>,
     pub error: RwSignal<Option<AccountError>>,
+    /// Cache layer for caching immutable RPC responses.
+    cache_layer: StoredValue<CacheLayer>,
+    /// Deduplication layer for fan-out of in-flight requests.
+    dedup_layer: StoredValue<DeduplicationProviderLayer>,
 }
 
 impl Default for AccountState {
@@ -42,8 +47,17 @@ impl Default for AccountState {
     }
 }
 
+/// Default cache size for RPC responses (1000 items).
+const DEFAULT_CACHE_SIZE: u32 = 1000;
+
 impl AccountState {
+    /// Create a new account state with default settings.
     pub fn new() -> Self {
+        Self::with_cache_size(DEFAULT_CACHE_SIZE)
+    }
+
+    /// Create a new account state with a custom cache size.
+    pub fn with_cache_size(cache_size: u32) -> Self {
         Self {
             status: RwSignal::new(ConnectionStatus::Disconnected),
             address: RwSignal::new(None),
@@ -51,6 +65,8 @@ impl AccountState {
             connector: RwSignal::new(None),
             provider: RwSignal::new(None),
             error: RwSignal::new(None),
+            cache_layer: StoredValue::new(CacheLayer::new(cache_size)),
+            dedup_layer: StoredValue::new(DeduplicationProviderLayer::new()),
         }
     }
 
@@ -202,7 +218,15 @@ impl AccountState {
         let url: reqwest::Url = rpc_url
             .parse()
             .map_err(|e| AccountError::provider(format!("Invalid RPC URL: {}", e)))?;
-        let provider = ProviderBuilder::new().layer(wallet_layer).connect_http(url);
+
+        // Build provider with caching and deduplication layers
+        let cache_layer = self.cache_layer.get_value();
+        let dedup_layer = self.dedup_layer.get_value();
+        let provider = ProviderBuilder::new()
+            .layer(dedup_layer)
+            .layer(cache_layer)
+            .layer(wallet_layer)
+            .connect_http(url);
         let provider: AccountProvider = Arc::new(provider);
 
         // Set up EIP-1193 event listeners
@@ -250,7 +274,15 @@ impl AccountState {
         let url: reqwest::Url = rpc_url
             .parse()
             .map_err(|e| AccountError::provider(format!("Invalid RPC URL: {}", e)))?;
-        let provider = ProviderBuilder::new().layer(wallet_layer).connect_http(url);
+
+        // Build provider with caching and deduplication layers
+        let cache_layer = self.cache_layer.get_value();
+        let dedup_layer = self.dedup_layer.get_value();
+        let provider = ProviderBuilder::new()
+            .layer(dedup_layer)
+            .layer(cache_layer)
+            .layer(wallet_layer)
+            .connect_http(url);
         let provider: AccountProvider = Arc::new(provider);
 
         // Set up EIP-1193 event listeners
@@ -279,12 +311,14 @@ impl AccountState {
         C: AccountConnector + 'static,
         F: Fn(Chain) -> Option<String> + Clone + 'static,
     {
-        // Capture signals for use in callbacks
+        // Capture signals and layers for use in callbacks
         let address_signal = self.address;
         let chain_signal = self.chain;
         let status_signal = self.status;
         let provider_signal = self.provider;
         let connector_signal = self.connector;
+        let cache_layer = self.cache_layer.get_value();
+        let dedup_layer = self.dedup_layer.get_value();
 
         // Account changes
         connector.on_accounts_changed(Box::new(move |accounts| {
@@ -309,11 +343,15 @@ impl AccountState {
             log::info!("Chain changed: {:?}", chain);
             chain_signal.set(Some(chain));
 
-            // Rebuild provider for new chain
+            // Rebuild provider for new chain with caching and deduplication layers
             if let Some(rpc_url) = rpc_url_fn_clone(chain) {
                 if let Ok(url) = rpc_url.parse::<reqwest::Url>() {
                     let wallet_layer = connector_for_chain.wallet_layer();
-                    let new_provider = ProviderBuilder::new().layer(wallet_layer).connect_http(url);
+                    let new_provider = ProviderBuilder::new()
+                        .layer(dedup_layer.clone())
+                        .layer(cache_layer.clone())
+                        .layer(wallet_layer)
+                        .connect_http(url);
                     provider_signal.set(Some(Arc::new(new_provider)));
                     log::info!("Provider rebuilt for chain {:?}", chain);
                 }
@@ -348,12 +386,14 @@ impl AccountState {
     where
         F: Fn(Chain) -> Option<String> + Clone + 'static,
     {
-        // Capture signals for use in callbacks
+        // Capture signals and layers for use in callbacks
         let address_signal = self.address;
         let chain_signal = self.chain;
         let status_signal = self.status;
         let provider_signal = self.provider;
         let connector_signal = self.connector;
+        let cache_layer = self.cache_layer.get_value();
+        let dedup_layer = self.dedup_layer.get_value();
 
         // Account changes
         connector.on_accounts_changed(Box::new(move |accounts| {
@@ -378,11 +418,15 @@ impl AccountState {
             log::info!("Chain changed: {:?}", chain);
             chain_signal.set(Some(chain));
 
-            // Rebuild provider for new chain
+            // Rebuild provider for new chain with caching and deduplication layers
             if let Some(rpc_url) = rpc_url_fn_clone(chain) {
                 if let Ok(url) = rpc_url.parse::<reqwest::Url>() {
                     let wallet_layer = connector_for_chain.wallet_layer();
-                    let new_provider = ProviderBuilder::new().layer(wallet_layer).connect_http(url);
+                    let new_provider = ProviderBuilder::new()
+                        .layer(dedup_layer.clone())
+                        .layer(cache_layer.clone())
+                        .layer(wallet_layer)
+                        .connect_http(url);
                     provider_signal.set(Some(Arc::new(new_provider)));
                     log::info!("Provider rebuilt for chain {:?}", chain);
                 }

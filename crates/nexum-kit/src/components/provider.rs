@@ -10,6 +10,7 @@ use crate::state::modal::provide_modal_state;
 use crate::state::account::{AccountState, provide_account_state};
 use crate::state::transaction::provide_transaction_store;
 use crate::config::{NexumKitConfig, storage_keys};
+use crate::query::provide_query_cache;
 use crate::theme::{Theme, ThemeOptions};
 use crate::i18n::{Locale, provide_i18n};
 
@@ -50,6 +51,9 @@ pub fn NexumKitProvider<T: Theme + Clone + 'static>(
     // Provide account state
     let account_state = AccountState::new();
     provide_account_state(account_state);
+
+    // Provide query cache
+    provide_query_cache();
 
     // Store config for use in effects
     let config_stored = StoredValue::new(config.clone());
