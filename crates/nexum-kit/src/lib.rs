@@ -19,11 +19,12 @@
 // Module declarations
 pub mod components;
 pub mod config;
+pub mod context;
 pub mod provider;
+pub mod query;
 pub mod state;
 pub mod theme;
 pub mod account;
-pub mod hooks;
 pub mod utils;
 pub mod i18n;
 pub mod prelude;
@@ -43,11 +44,13 @@ pub use theme::{
     BorderRadius, FontStack, OverlayBlur
 };
 
-pub use hooks::{
-    use_balance,
-    use_ens_name,
-    use_ens_address,
-    use_ens_avatar,
+// Context functions (idiomatic Rust API)
+pub use context::{
+    balance,
+    balance_on_chain,
+    ens_name,
+    ens_address,
+    ens_avatar,
 };
 
 pub use state::{
@@ -64,6 +67,19 @@ pub use state::{
 pub use i18n::{
     Locale,
     use_i18n,
+};
+
+// Query cache re-exports
+pub use query::{
+    QueryCache,
+    QueryKey,
+    QueryError,
+    QueryOptions,
+    QueryState,
+    CacheEntry,
+    query_cache,
+    provide_query_cache,
+    query,
 };
 
 pub use provider::{
