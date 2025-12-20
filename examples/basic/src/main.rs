@@ -7,7 +7,7 @@ use nexum_kit::prelude::*;
 use nexum_kit::components::modals::{ConnectModal, ConnectModalFooter, AccountModal, ChainModal};
 use nexum_kit::components::{AccountStatus, ChainStatus, ResponsiveValue};
 use nexum_kit::state::modal::use_modal_state;
-use nexum_kit::hooks::{use_ens_name, use_ens_avatar, use_ens_address};
+use nexum_kit::context::{ens_name, ens_avatar, ens_address};
 use nexum_kit::utils::{format_ens, emoji_avatar_for_address};
 use nexum_kit::theme::{LightTheme, DarkTheme, MidnightTheme, ThemeOptions, BorderRadius, FontStack, OverlayBlur};
 use nexum_kit::config::{chains, ConnectorGroup};
@@ -621,17 +621,17 @@ fn EnsDemo(
     // Signal for custom input
     let (custom_input, set_custom_input) = signal(String::new());
 
-    // Use ENS hooks for the selected name
-    let resolved_address = use_ens_address(selected_name.into());
+    // Use ENS context functions for the selected name
+    let resolved_address = ens_address(selected_name.into());
 
     // For reverse lookup, we need an address signal
     let (lookup_address, set_lookup_address) = signal(None::<Address>);
-    let resolved_name = use_ens_name(lookup_address.into());
-    let resolved_avatar = use_ens_avatar(lookup_address.into());
+    let resolved_name = ens_name(lookup_address.into());
+    let resolved_avatar = ens_avatar(lookup_address.into());
 
     // When resolved_address changes, update lookup_address for reverse lookup demo
     Effect::new(move |_| {
-        if let Some(addr) = resolved_address.get() {
+        if let Some(addr) = resolved_address.data.get() {
             set_lookup_address.set(Some(addr));
         }
     });
@@ -734,8 +734,8 @@ fn EnsDemo(
                 <div class="flex items-center gap-4">
                     // Avatar with emoji fallback
                     {move || {
-                        let avatar_url = resolved_avatar.get();
-                        let addr = resolved_address.get().or(lookup_address.get());
+                        let avatar_url = resolved_avatar.data.get();
+                        let addr = resolved_address.data.get().or(lookup_address.get());
 
                         if let Some(url) = avatar_url {
                             let display_url = if url.starts_with("ipfs://") {
@@ -782,7 +782,7 @@ fn EnsDemo(
                         >
                             {move || {
                                 // Show the name from either source, formatted
-                                let name = resolved_name.get()
+                                let name = resolved_name.data.get()
                                     .or_else(|| selected_name.get())
                                     .unwrap_or_else(|| "No name".to_string());
                                 format_ens(&name)
@@ -795,7 +795,7 @@ fn EnsDemo(
                             style=move || format!("color: {};", text_color.run(()))
                         >
                             {move || {
-                                resolved_address.get()
+                                resolved_address.data.get()
                                     .or(lookup_address.get())
                                     .map(|addr| format!("{:?}", addr))
                                     .unwrap_or_else(|| "Resolving...".to_string())
@@ -809,14 +809,14 @@ fn EnsDemo(
                     <span
                         class="px-2 py-1 rounded"
                         style=move || {
-                            if resolved_address.get().is_some() || lookup_address.get().is_some() {
+                            if resolved_address.data.get().is_some() || lookup_address.get().is_some() {
                                 "background: rgba(52, 199, 89, 0.2); color: rgb(52, 199, 89);"
                             } else {
                                 "background: rgba(255, 149, 0, 0.2); color: rgb(255, 149, 0);"
                             }
                         }
                     >
-                        {move || if resolved_address.get().is_some() || lookup_address.get().is_some() {
+                        {move || if resolved_address.data.get().is_some() || lookup_address.get().is_some() {
                             "✓ Address resolved"
                         } else {
                             "⏳ Resolving..."
@@ -826,14 +826,14 @@ fn EnsDemo(
                     <span
                         class="px-2 py-1 rounded"
                         style=move || {
-                            if resolved_avatar.get().is_some() {
+                            if resolved_avatar.data.get().is_some() {
                                 "background: rgba(52, 199, 89, 0.2); color: rgb(52, 199, 89);"
                             } else {
                                 "background: rgba(128, 128, 128, 0.2); color: rgba(128, 128, 128, 0.8);"
                             }
                         }
                     >
-                        {move || if resolved_avatar.get().is_some() {
+                        {move || if resolved_avatar.data.get().is_some() {
                             "✓ Avatar found"
                         } else {
                             "No avatar"
@@ -853,9 +853,9 @@ fn DemoSection(
     let state = account_state();
     let modal_state = use_modal_state();
 
-    // ENS hooks - reactive to account address changes
-    let ens_name = use_ens_name(Signal::derive(move || state.address.get()));
-    let ens_avatar = use_ens_avatar(Signal::derive(move || state.address.get()));
+    // ENS context functions - reactive to account address changes
+    let ens_name_state = ens_name(Signal::derive(move || state.address.get()));
+    let ens_avatar_state = ens_avatar(Signal::derive(move || state.address.get()));
 
     // Debug: Log connection status
     Effect::new({
@@ -1193,7 +1193,7 @@ fn DemoSection(
                     <div class="flex items-center gap-4 p-4 rounded-lg" style="background: rgba(0,0,0,0.1);">
                         // Avatar with emoji fallback
                         {move || {
-                            let avatar_url = ens_avatar.get();
+                            let avatar_url = ens_avatar_state.data.get();
                             let addr = state.address.get();
 
                             if let Some(url) = avatar_url {
@@ -1238,13 +1238,14 @@ fn DemoSection(
                         // Name and Address
                         <div class="flex-1">
                             // ENS Name (if available, with truncation)
-                            {move || ens_name.get().map(|name| {
+                            {move || ens_name_state.data.get().map(|name| {
                                 let formatted = format_ens(&name);
+                                let title = formatted.clone();
                                 view! {
                                     <p
                                         class="text-lg font-bold"
                                         style=move || format!("color: {};", text_color.run(()))
-                                        title=name // Show full name on hover
+                                        title=title
                                     >
                                         {formatted}
                                     </p>
