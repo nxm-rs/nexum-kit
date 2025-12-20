@@ -5,30 +5,27 @@
 //!
 //! See: https://eips.ethereum.org/EIPS/eip-3085
 
+use std::borrow::Cow;
+
+use alloy::providers::Provider;
 use async_trait::async_trait;
 
-use super::eip1193::{request_void, Eip1193Provider};
+use crate::account::connectors::Eip1193Connector;
 use crate::config::{AccountError, ChainConfig};
 
 /// Trait for adding chains via EIP-3085
-///
-/// Provides the `wallet_addEthereumChain` method. Has a blanket implementation
-/// for all types that implement `Eip1193Provider`.
 #[async_trait(?Send)]
-pub trait Eip3085AddChain: Eip1193Provider {
+pub trait Eip3085AddChain: Eip1193Connector {
     /// Add a new chain (wallet_addEthereumChain)
-    ///
-    /// Requests that the wallet adds the specified chain configuration.
-    /// The wallet may prompt the user for approval.
     async fn add_chain(&self, chain: &ChainConfig) -> Result<(), AccountError> {
-        let provider = self.eip1193_provider()
-            .ok_or(AccountError::NotConnected)?;
-
+        let provider = self.provider();
         let params = serde_json::json!([chain.to_add_chain_params()]);
 
-        request_void(&provider, "wallet_addEthereumChain", params).await
+        provider
+            .raw_request::<_, ()>(Cow::Borrowed("wallet_addEthereumChain"), params)
+            .await
+            .map_err(|e| AccountError::provider(format!("Failed to add chain: {:?}", e)))
     }
 }
 
-// Blanket implementation for all Eip1193Provider types
-impl<T: Eip1193Provider + ?Sized> Eip3085AddChain for T {}
+impl<T: Eip1193Connector + ?Sized> Eip3085AddChain for T {}
