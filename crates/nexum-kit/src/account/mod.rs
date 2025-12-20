@@ -11,7 +11,10 @@ pub use account_connector::{
     AccountConnector,
     ConnectorMetadata,
     ConnectionLifecycle,
+    ConnectorEvents,
     ConnectorInfo,
+    ConnectInfo,
+    DisconnectInfo,
     DownloadUrls,
     ConnectionMethod,
 };
@@ -24,7 +27,7 @@ pub use eips::{
 };
 
 // Connector implementations
-pub use connectors::{Eip1193Connector, MetaMaskConnector};
+pub use connectors::{Eip1193Connector, Eip1193Events, InjectedProvider, MetaMaskConnector};
 
 // Utility exports
 pub use injected::get_injected_provider;

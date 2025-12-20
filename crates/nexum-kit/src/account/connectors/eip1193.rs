@@ -11,7 +11,7 @@ use async_trait::async_trait;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 
-use crate::account::account_connector::{ConnectionLifecycle, ConnectorMetadata};
+use crate::account::account_connector::{ConnectInfo, ConnectionLifecycle, ConnectorEvents, ConnectorMetadata, DisconnectInfo};
 use crate::account::alloy_provider::IntoAlloyProvider;
 use crate::config::AccountError;
 
@@ -53,19 +53,19 @@ impl std::fmt::Debug for EventHandle {
 /// Storage for event listeners.
 pub type ListenerStorage = RefCell<Vec<EventHandle>>;
 
-/// Trait for EIP-1193 injected provider connectors.
+/// Injected provider trait for browser wallet extensions.
 ///
-/// Provides default implementations for event subscription, Alloy provider
-/// integration, and connection lifecycle. Implementors only need to provide
-/// `js_provider()` and `listeners()`.
-pub trait Eip1193Connector: ConnectorMetadata + Send + Sync {
-    /// The raw EIP-1193 provider object.
+/// Provides access to the raw JavaScript provider object and listener storage.
+pub trait InjectedProvider: Send + Sync {
     fn js_provider(&self) -> &JsValue;
-
-    /// Storage for event handles.
     fn listeners(&self) -> &ListenerStorage;
+}
 
-    /// Subscribe to account changes.
+/// EIP-1193 event subscription trait.
+///
+/// Provides methods to subscribe to provider events as defined by EIP-1193.
+pub trait Eip1193Events: InjectedProvider {
+
     fn on_accounts_changed<F>(&self, callback: F)
     where
         F: Fn(Vec<Address>) + 'static,
@@ -80,11 +80,9 @@ pub trait Eip1193Connector: ConnectorMetadata + Send + Sync {
                 callback(addresses);
             }
         }) as Box<dyn FnMut(JsValue)>);
-
         self.add_listener("accountsChanged", closure);
     }
 
-    /// Subscribe to chain changes.
     fn on_chain_changed<F>(&self, callback: F)
     where
         F: Fn(Chain) + 'static,
@@ -96,11 +94,9 @@ pub trait Eip1193Connector: ConnectorMetadata + Send + Sync {
                 }
             }
         }) as Box<dyn FnMut(JsValue)>);
-
         self.add_listener("chainChanged", closure);
     }
 
-    /// Subscribe to disconnect events.
     fn on_disconnect<F>(&self, callback: F)
     where
         F: Fn(ProviderRpcError) + 'static,
@@ -111,23 +107,18 @@ pub trait Eip1193Connector: ConnectorMetadata + Send + Sync {
                 .and_then(|v| v.as_f64())
                 .map(|n| n as i32)
                 .unwrap_or(0);
-
             let message = js_sys::Reflect::get(&error, &"message".into())
                 .ok()
                 .and_then(|v| v.as_string())
                 .unwrap_or_default();
-
             let data = js_sys::Reflect::get(&error, &"data".into())
                 .ok()
                 .filter(|v| !v.is_undefined());
-
             callback(ProviderRpcError { code, message, data });
         }) as Box<dyn FnMut(JsValue)>);
-
         self.add_listener("disconnect", closure);
     }
 
-    /// Subscribe to connect events.
     fn on_connect<F>(&self, callback: F)
     where
         F: Fn(ProviderConnectInfo) + 'static,
@@ -141,11 +132,9 @@ pub trait Eip1193Connector: ConnectorMetadata + Send + Sync {
                 }
             }
         }) as Box<dyn FnMut(JsValue)>);
-
         self.add_listener("connect", closure);
     }
 
-    /// Subscribe to message events.
     fn on_message<F>(&self, callback: F)
     where
         F: Fn(ProviderMessage) + 'static,
@@ -155,17 +144,13 @@ pub trait Eip1193Connector: ConnectorMetadata + Send + Sync {
                 .ok()
                 .and_then(|v| v.as_string())
                 .unwrap_or_default();
-
             let data = js_sys::Reflect::get(&message, &"data".into())
                 .unwrap_or(JsValue::UNDEFINED);
-
             callback(ProviderMessage { message_type, data });
         }) as Box<dyn FnMut(JsValue)>);
-
         self.add_listener("message", closure);
     }
 
-    /// Remove all event listeners from the provider.
     fn remove_all_listeners(&self) {
         let provider = self.js_provider();
         let mut listeners = self.listeners().borrow_mut();
@@ -185,7 +170,6 @@ pub trait Eip1193Connector: ConnectorMetadata + Send + Sync {
         }
     }
 
-    /// Register an event listener with the provider.
     fn add_listener(&self, event: &'static str, closure: Closure<dyn FnMut(JsValue)>) {
         let provider = self.js_provider();
 
@@ -212,7 +196,17 @@ pub trait Eip1193Connector: ConnectorMetadata + Send + Sync {
     }
 }
 
-// Blanket implementations
+// Blanket impl: any InjectedProvider automatically gets Eip1193Events
+impl<T: InjectedProvider> Eip1193Events for T {}
+
+/// Trait for EIP-1193 injected provider connectors.
+///
+/// Composes `InjectedProvider`, `Eip1193Events`, and `ConnectorMetadata`.
+/// Implementors get blanket implementations for `IntoAlloyProvider` and `ConnectionLifecycle`.
+pub trait Eip1193Connector: InjectedProvider + Eip1193Events + ConnectorMetadata {}
+
+// Blanket impl: any type with InjectedProvider + ConnectorMetadata is an Eip1193Connector
+impl<T: InjectedProvider + ConnectorMetadata> Eip1193Connector for T {}
 
 impl<T: Eip1193Connector> IntoAlloyProvider for T {
     fn provider(&self) -> RootProvider<Ethereum> {
@@ -244,7 +238,39 @@ impl<T: Eip1193Connector> ConnectionLifecycle for T {
     }
 
     async fn disconnect(&self) -> Result<(), AccountError> {
-        self.remove_all_listeners();
+        ConnectorEvents::remove_all_listeners(self);
         Ok(())
+    }
+}
+
+// Blanket impl: Eip1193Connector provides ConnectorEvents by delegating to Eip1193Events
+impl<T: Eip1193Connector> ConnectorEvents for T {
+    fn on_accounts_changed(&self, callback: Box<dyn Fn(Vec<Address>) + 'static>) {
+        Eip1193Events::on_accounts_changed(self, move |accounts| callback(accounts));
+    }
+
+    fn on_chain_changed(&self, callback: Box<dyn Fn(Chain) + 'static>) {
+        Eip1193Events::on_chain_changed(self, move |chain| callback(chain));
+    }
+
+    fn on_disconnect(&self, callback: Box<dyn Fn(DisconnectInfo) + 'static>) {
+        // Map EIP-1193 ProviderRpcError to generic DisconnectInfo
+        Eip1193Events::on_disconnect(self, move |err| {
+            callback(DisconnectInfo {
+                code: Some(err.code),
+                message: Some(err.message),
+            });
+        });
+    }
+
+    fn on_connect(&self, callback: Box<dyn Fn(ConnectInfo) + 'static>) {
+        // Map EIP-1193 ProviderConnectInfo to generic ConnectInfo
+        Eip1193Events::on_connect(self, move |info| {
+            callback(ConnectInfo { chain: info.chain });
+        });
+    }
+
+    fn remove_all_listeners(&self) {
+        Eip1193Events::remove_all_listeners(self);
     }
 }

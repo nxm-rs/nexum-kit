@@ -2,7 +2,7 @@
 
 use wasm_bindgen::JsValue;
 
-use super::eip1193::{Eip1193Connector, ListenerStorage};
+use super::eip1193::{Eip1193Events, InjectedProvider, ListenerStorage};
 use crate::account::account_connector::{ConnectionMethod, ConnectorInfo, ConnectorMetadata, DownloadUrls};
 use crate::account::injected::{get_injected_provider, is_metamask, ProviderFlag};
 
@@ -109,7 +109,7 @@ impl ConnectorMetadata for MetaMaskConnector {
     }
 }
 
-impl Eip1193Connector for MetaMaskConnector {
+impl InjectedProvider for MetaMaskConnector {
     fn js_provider(&self) -> &JsValue {
         &self.provider
     }
