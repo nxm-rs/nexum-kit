@@ -1,17 +1,19 @@
 //! Account connector traits
 //!
-//! Provides the core `AccountConnector` trait for connecting to Ethereum accounts
-//! from various sources (browser extensions, hardware wallets, WalletConnect, etc.)
+//! Provides traits for connecting to Ethereum accounts from various sources
+//! (browser extensions, hardware wallets, WalletConnect, etc.)
 //!
-//! EIP-specific functionality (like EIP-1193 events and chain switching) is
-//! provided via extension traits in the `eips` submodule.
+//! The traits are split into composable pieces:
+//! - [`ConnectorMetadata`]: Static metadata about a connector (name, icon, availability)
+//! - [`ConnectionLifecycle`]: Connection management (connect, disconnect, etc.)
+//! - [`AccountConnector`]: Combines all traits for a complete connector
 
 use alloy::primitives::Address;
+use alloy::providers::Provider;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
-use std::fmt::Debug;
-use wasm_bindgen::JsValue;
 
+use super::IntoAlloyProvider;
 use crate::config::AccountError;
 
 // ============================================================================
@@ -21,32 +23,32 @@ use crate::config::AccountError;
 /// Download URLs for different platforms
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct DownloadUrls {
-    pub android: Option<String>,
-    pub ios: Option<String>,
-    pub mobile: Option<String>,
-    pub chrome: Option<String>,
-    pub firefox: Option<String>,
-    pub edge: Option<String>,
-    pub safari: Option<String>,
-    pub browser_extension: Option<String>,
-    pub desktop: Option<String>,
+    pub android: Option<&'static str>,
+    pub ios: Option<&'static str>,
+    pub mobile: Option<&'static str>,
+    pub chrome: Option<&'static str>,
+    pub firefox: Option<&'static str>,
+    pub edge: Option<&'static str>,
+    pub safari: Option<&'static str>,
+    pub browser_extension: Option<&'static str>,
+    pub desktop: Option<&'static str>,
 }
 
-/// Connector metadata - describes an account source's identity and download links
+/// Connector identity data - describes an account source's identity and download links
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ConnectorMetadata {
+pub struct ConnectorId {
     /// Unique identifier (e.g., "metamask", "ledger", "trezor")
-    pub id: String,
+    pub id: &'static str,
     /// Display name (e.g., "MetaMask", "Ledger", "Trezor")
-    pub name: String,
+    pub name: &'static str,
     /// EIP-6963 Reverse DNS namespace (e.g., "io.metamask")
-    pub rdns: Option<String>,
+    pub rdns: Option<&'static str>,
     /// Icon URL or data URL
-    pub icon_url: String,
+    pub icon_url: &'static str,
     /// Icon background color (hex)
-    pub icon_background: String,
+    pub icon_background: &'static str,
     /// Accent color (hex)
-    pub icon_accent: Option<String>,
+    pub icon_accent: Option<&'static str>,
     /// Download URLs for various platforms
     pub download_urls: Option<DownloadUrls>,
 }
@@ -65,59 +67,18 @@ pub enum ConnectionMethod {
 }
 
 // ============================================================================
-// Core AccountConnector Trait (dyn-compatible)
+// ConnectorMetadata Trait
 // ============================================================================
 
-/// Core trait for account connectors
-///
-/// This trait is dyn-compatible, allowing connectors to be stored as
-/// `Arc<dyn AccountConnector>`. Uses `async_trait` for async method support.
-///
-/// Account sources include:
-/// - **Hardware**: Trezor, Ledger, Keycard (via USB/Bluetooth bridges)
-/// - **Software**: Browser extensions (MetaMask, Rainbow), keystores
-/// - **Mobile**: WalletConnect, mobile deep links
-///
-/// Note: We use `?Send` for async methods since WASM is single-threaded,
-/// but require `Send + Sync` on the trait itself for storage in Leptos signals.
-#[async_trait(?Send)]
-pub trait AccountConnector: Debug + Send + Sync {
+/// Metadata and availability information for a connector.
+pub trait ConnectorMetadata: IntoAlloyProvider {
     /// Get connector metadata (id, name, icon, etc.)
-    fn metadata(&self) -> &ConnectorMetadata;
+    fn metadata(&self) -> &ConnectorId;
 
     /// Check if the account source is available (e.g., extension installed)
     fn is_installed(&self) -> bool;
 
-    /// Get the raw EIP-1193 provider object (window.ethereum or equivalent)
-    ///
-    /// Returns `None` for non-injected connectors (hardware wallets, etc.)
-    fn provider(&self) -> Option<JsValue>;
-
-    /// Request connection to the account source
-    ///
-    /// Returns the primary account address on success.
-    async fn connect(&self) -> Result<Address, AccountError>;
-
-    /// Attempt silent reconnection (for auto-reconnect on page load)
-    ///
-    /// Unlike `connect()`, this should not show any UI prompts.
-    /// Returns an error if reconnection isn't possible.
-    async fn reconnect(&self) -> Result<Address, AccountError> {
-        // Default: just try to connect
-        // Implementations can override for silent reconnection
-        self.connect().await
-    }
-
-    /// Disconnect from the account source
-    async fn disconnect(&self) -> Result<(), AccountError>;
-
-    /// Get all connected account addresses
-    async fn accounts(&self) -> Result<Vec<Address>, AccountError>;
-
-    /// Get the current chain ID from the account source
-    async fn chain_id(&self) -> Result<u64, AccountError>;
-
-    /// Get the preferred connection method
+    /// Get the preferred connection method.
     fn preferred_method(&self) -> ConnectionMethod {
         if self.is_installed() {
             ConnectionMethod::Injected
@@ -126,13 +87,71 @@ pub trait AccountConnector: Debug + Send + Sync {
         }
     }
 
-    /// Get mobile deep link URI if supported
+    /// Get mobile deep link URI if supported.
     fn mobile_uri(&self, _wc_uri: &str) -> Option<String> {
         None
     }
 
-    /// Get QR code URI for WalletConnect if supported
+    /// Get QR code URI for WalletConnect if supported.
     fn qr_code_uri(&self, wc_uri: &str) -> Option<String> {
         Some(wc_uri.to_string())
     }
 }
+
+// ============================================================================
+// ConnectionLifecycle Trait
+// ============================================================================
+
+/// Connection lifecycle management.
+///
+/// This trait handles the connection state transitions for an account source.
+#[async_trait(?Send)]
+pub trait ConnectionLifecycle: IntoAlloyProvider {
+    /// Request connection to the account source.
+    ///
+    /// Returns the primary account address on success.
+    async fn connect(&self) -> Result<Address, AccountError>;
+
+    /// Attempt silent reconnection (for auto-reconnect on page load).
+    ///
+    /// Unlike `connect()`, this should not show any UI prompts.
+    /// Returns an error if reconnection isn't possible.
+    async fn reconnect(&self) -> Result<Address, AccountError> {
+        self.connect().await
+    }
+
+    /// Disconnect from the account source.
+    async fn disconnect(&self) -> Result<(), AccountError>;
+
+    /// Get all connected account addresses.
+    async fn accounts(&self) -> Result<Vec<Address>, AccountError> {
+        self.provider()
+            .get_accounts()
+            .await
+            .map_err(|e| AccountError::provider(format!("Failed to get accounts: {:?}", e)))
+    }
+
+    /// Get the current chain ID from the account source.
+    async fn chain_id(&self) -> Result<u64, AccountError> {
+        self.provider()
+            .get_chain_id()
+            .await
+            .map_err(|e| AccountError::provider(format!("Failed to get chain ID: {:?}", e)))
+    }
+}
+
+// ============================================================================
+// AccountConnector Trait
+// ============================================================================
+
+/// Complete account connector combining metadata and lifecycle management.
+///
+/// This is the main trait that consumers will use. It composes:
+/// - [`ConnectorMetadata`]: Identity, availability, and connection methods
+/// - [`ConnectionLifecycle`]: Connection state management
+/// - [`IntoAlloyProvider`]: Alloy provider integration
+#[async_trait(?Send)]
+pub trait AccountConnector: ConnectorMetadata + ConnectionLifecycle {}
+
+// Blanket implementation for any type implementing both traits
+impl<T: ConnectorMetadata + ConnectionLifecycle> AccountConnector for T {}
