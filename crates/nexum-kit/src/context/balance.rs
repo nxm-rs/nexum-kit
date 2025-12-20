@@ -74,7 +74,9 @@ pub fn balance(address: Signal<Option<Address>>) -> QueryState<U256> {
             })
         },
         move |key| {
-            let provider = state.provider.get();
+            // Use get_untracked since we're inside a callback, not a reactive context.
+            // The query will be re-run when the key changes (which depends on chain/address).
+            let provider = state.provider.get_untracked();
             async move {
                 let QueryKey::Balance { address, .. } = key else {
                     return Err(QueryError::InvalidKey);
