@@ -93,14 +93,16 @@ pub use config::{
 
 // Account connector re-exports
 pub use account::{
+    IntoAlloyProvider,
     AccountConnector,
     ConnectorMetadata,
+    ConnectionLifecycle,
+    ConnectorId,
     ConnectionMethod,
+    // Connector implementations
+    Eip1193Connector,
     MetaMaskConnector,
     // EIP traits
-    Eip1193Provider,
-    Eip1193ProviderExt,
-    Eip1193Events,
     Eip3326SwitchChain,
     Eip3085AddChain,
     SwitchOrAddChain,
