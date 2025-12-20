@@ -146,7 +146,7 @@ impl Eip1193Transport {
         // Serialize params to JSON string first
         let params_json_str = serde_json::to_string(&params)?;
 
-        log::debug!("EIP-1193 request params for {} (JSON string): {}", method, params_json_str);
+        tracing::debug!("EIP-1193 request params for {} (JSON string): {}", method, params_json_str);
 
         // Parse JSON string to JsValue using JavaScript's JSON.parse
         // This ensures correct object structure instead of using serde_wasm_bindgen
@@ -183,7 +183,7 @@ impl Eip1193Transport {
             .as_string()
             .ok_or_else(|| Eip1193Error::SerializationError("Failed to convert result to string".into()))?;
 
-        log::debug!("EIP-1193 response for {}: {}", method, result_json);
+        tracing::debug!("EIP-1193 response for {}: {}", method, result_json);
 
         // Parse the JSON string to a serde_json::Value
         let result_value: serde_json::Value = serde_json::from_str(&result_json)?;
@@ -243,7 +243,7 @@ impl Service<RequestPacket> for Eip1193Transport {
             let request_json = serde_json::to_string(&req)
                 .map_err(|e| TransportErrorKind::custom_str(&format!("{:?}", e)))?;
 
-            log::debug!("EIP-1193 request: {}", request_json);
+            tracing::debug!("EIP-1193 request: {}", request_json);
 
             // Parse to serde_json::Value for generic handling
             let request_value: serde_json::Value = serde_json::from_str(&request_json)
@@ -269,7 +269,7 @@ impl Service<RequestPacket> for Eip1193Transport {
             let response = transport.request_raw(method, params, id).await
                 .map_err(|e| e.into_transport_error())?;
 
-            log::debug!("EIP-1193 response: {}", serde_json::to_string(&response).unwrap_or_default());
+            tracing::debug!("EIP-1193 response: {}", serde_json::to_string(&response).unwrap_or_default());
 
             // Deserialize the JSON-RPC response to ResponsePacket
             serde_json::from_value(response)

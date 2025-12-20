@@ -224,7 +224,8 @@ impl TxSigner<Signature> for Eip1193Signer {
         // For production use, prefer Eip1193Provider which uses eth_sendTransaction
         // This fallback implementation is provided for API compatibility in edge cases
 
-        log::warn!(
+        tracing::warn!(
+            target: "alloy_eip1193::signer",
             "Using eth_sign for transaction signing. \
              MetaMask and other wallets will show security warnings. \
              For better UX, use Eip1193Provider with send_transaction override."
