@@ -59,7 +59,7 @@ impl Default for AppInfo {
 /// A group of connectors for display in the UI
 ///
 /// Similar to RainbowKit's wallet groups (Popular, Other, etc.)
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct ConnectorGroup {
     /// Group name (e.g., "Popular", "More")
     pub name: String,
@@ -87,20 +87,11 @@ impl ConnectorGroup {
     }
 }
 
-impl std::fmt::Debug for ConnectorGroup {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ConnectorGroup")
-            .field("name", &self.name)
-            .field("connectors", &format!("[{} connectors]", self.connectors.len()))
-            .finish()
-    }
-}
-
 /// Main configuration for NexumKit
 ///
 /// Created via the builder pattern. Contains all settings needed to initialize
 /// the NexumKitProvider.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct NexumKitConfig {
     /// Chain configurations with RPC URLs
     pub chains: Vec<ChainConfig>,
@@ -119,18 +110,6 @@ pub struct NexumKitConfig {
 
     /// Storage implementation for persistence
     pub storage: Arc<dyn Storage + Send + Sync>,
-}
-
-impl std::fmt::Debug for NexumKitConfig {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("NexumKitConfig")
-            .field("chains", &self.chains.iter().map(|c| c.id()).collect::<Vec<_>>())
-            .field("connectors", &self.connectors)
-            .field("app_info", &self.app_info)
-            .field("initial_chain_id", &self.initial_chain_id)
-            .field("auto_reconnect", &self.auto_reconnect)
-            .finish()
-    }
 }
 
 impl NexumKitConfig {

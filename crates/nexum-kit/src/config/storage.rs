@@ -4,6 +4,7 @@
 //! with a default localStorage implementation.
 
 use serde::{de::DeserializeOwned, Serialize};
+use std::fmt::Debug;
 
 /// Storage abstraction for persisting data
 ///
@@ -12,7 +13,7 @@ use serde::{de::DeserializeOwned, Serialize};
 ///
 /// Note: The generic JSON methods are provided as extension functions
 /// rather than trait methods to keep the trait dyn-compatible.
-pub trait Storage {
+pub trait Storage: Debug {
     /// Get a value by key
     fn get(&self, key: &str) -> Option<String>;
 
@@ -111,6 +112,7 @@ mod tests {
     use super::*;
 
     // Mock storage for testing
+    #[derive(Debug)]
     struct MockStorage {
         data: std::cell::RefCell<std::collections::HashMap<String, String>>,
     }
