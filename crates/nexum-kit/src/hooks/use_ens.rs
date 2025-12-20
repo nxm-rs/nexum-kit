@@ -28,8 +28,8 @@ fn create_mainnet_provider() -> impl alloy::providers::Provider {
 ///
 /// # Example
 /// ```rust,ignore
-/// let wallet = use_wallet();
-/// let ens_name = use_ens_name(wallet.address);
+/// let state = account_state();
+/// let ens_name = use_ens_name(state.address.into());
 ///
 /// view! {
 ///     <Show when=move || ens_name.get().is_some()>
