@@ -10,8 +10,9 @@ leptos_router.workspace = true
 nexum-kit = { path = "../../crates/nexum-kit" }
 alloy.workspace = true
 alloy-eip1193 = { path = "../../crates/alloy-eip1193" }
-console_log.workspace = true
-log.workspace = true
+tracing.workspace = true
+wasm-tracing.workspace = true
+web-sys = { workspace = true, features = ["Window", "Storage"] }
 console_error_panic_hook.workspace = true
 hex = "0.4"
 serde = { version = "1.0", features = ["derive"] }
