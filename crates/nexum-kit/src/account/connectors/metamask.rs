@@ -1,49 +1,67 @@
-use crate::account::account_connector::{
-    AccountConnector, ConnectorMetadata, DownloadUrls, ConnectionMethod,
-};
-use crate::account::connector::{get_injected_provider, is_metamask, ProviderFlag};
-use crate::account::eips::eip1193::{Eip1193Provider, Eip1193ProviderExt};
-use crate::config::AccountError;
-use crate::provider::Eip1193;
-use alloy::primitives::Address;
-use alloy::providers::{Provider, RootProvider};
-use alloy::network::Ethereum;
-use alloy_eip1193::Eip1193Transport;
-use async_trait::async_trait;
-use wasm_bindgen::prelude::*;
+//! MetaMask wallet connector
 
-/// MetaMask wallet connector
+use wasm_bindgen::JsValue;
+
+use super::eip1193::{Eip1193Connector, ListenerStorage};
+use crate::account::account_connector::{ConnectionMethod, ConnectorId, ConnectorMetadata, DownloadUrls};
+use crate::account::connector::{get_injected_provider, is_metamask, ProviderFlag};
+
+/// MetaMask wallet connector.
 ///
-/// Implements connection to MetaMask via browser extension (window.ethereum)
-#[derive(Debug)]
+/// Implements `Eip1193Connector` directly with MetaMask-specific detection and metadata.
 pub struct MetaMaskConnector {
-    metadata: ConnectorMetadata,
+    provider: JsValue,
+    listeners: ListenerStorage,
 }
 
-impl MetaMaskConnector {
-    pub fn new() -> Self {
-        Self {
-            metadata: ConnectorMetadata {
-                id: "metamask".to_string(),
-                name: "MetaMask".to_string(),
-                rdns: Some("io.metamask".to_string()),
-                // MetaMask fox icon (simplified SVG as data URL)
-                icon_url: "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMzIiIGhlaWdodD0iMzIiIHZpZXdCb3g9IjAgMCAzMiAzMiIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHJlY3Qgd2lkdGg9IjMyIiBoZWlnaHQ9IjMyIiBmaWxsPSIjRjY4NTFBIi8+Cjwvc3ZnPgo=".to_string(),
-                icon_background: "#fff".to_string(),
-                icon_accent: Some("#f6851a".to_string()),
-                download_urls: Some(DownloadUrls {
-                    chrome: Some("https://chrome.google.com/webstore/detail/metamask/nkbihfbeogaeaoehlefnkodbefgpgknn".to_string()),
-                    firefox: Some("https://addons.mozilla.org/en-US/firefox/addon/ether-metamask/".to_string()),
-                    browser_extension: Some("https://metamask.io/download/".to_string()),
-                    ..Default::default()
-                }),
-            },
-        }
+impl std::fmt::Debug for MetaMaskConnector {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MetaMaskConnector")
+            .field("installed", &self.is_installed())
+            .finish()
     }
+}
 
-    /// Get the ethereum provider object
-    fn get_ethereum(&self) -> Option<JsValue> {
-        get_injected_provider(Some(ProviderFlag::IsMetaMask), None)
+// WASM is single-threaded
+unsafe impl Send for MetaMaskConnector {}
+unsafe impl Sync for MetaMaskConnector {}
+
+impl MetaMaskConnector {
+    /// MetaMask connector identity.
+    pub const ID: ConnectorId = ConnectorId {
+        id: "metamask",
+        name: "MetaMask",
+        rdns: Some("io.metamask"),
+        icon_url: "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMzIiIGhlaWdodD0iMzIiIHZpZXdCb3g9IjAgMCAzMiAzMiIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHJlY3Qgd2lkdGg9IjMyIiBoZWlnaHQ9IjMyIiBmaWxsPSIjRjY4NTFBIi8+Cjwvc3ZnPgo=",
+        icon_background: "#fff",
+        icon_accent: Some("#f6851a"),
+        download_urls: Some(DownloadUrls {
+            chrome: Some("https://chrome.google.com/webstore/detail/metamask/nkbihfbeogaeaoehlefnkodbefgpgknn"),
+            firefox: Some("https://addons.mozilla.org/en-US/firefox/addon/ether-metamask/"),
+            browser_extension: Some("https://metamask.io/download/"),
+            android: None,
+            ios: None,
+            mobile: None,
+            edge: None,
+            safari: None,
+            desktop: None,
+        }),
+    };
+
+    /// Create a new MetaMask connector.
+    ///
+    /// Attempts to find the MetaMask provider in `window.ethereum`.
+    /// If MetaMask is not installed, an empty JsValue is stored and
+    /// `is_installed()` will return false.
+    pub fn new() -> Self {
+        let provider = get_injected_provider(Some(ProviderFlag::IsMetaMask), None)
+            .filter(|p| is_metamask(p))
+            .unwrap_or(JsValue::UNDEFINED);
+
+        Self {
+            provider,
+            listeners: ListenerStorage::default(),
+        }
     }
 }
 
@@ -53,119 +71,50 @@ impl Default for MetaMaskConnector {
     }
 }
 
-// MetaMask is an injected provider, so it implements Eip1193Provider
-impl Eip1193Provider for MetaMaskConnector {
-    fn eip1193_provider(&self) -> Option<JsValue> {
-        self.get_ethereum()
+impl Drop for MetaMaskConnector {
+    fn drop(&mut self) {
+        self.remove_all_listeners();
     }
 }
 
-#[async_trait(?Send)]
-impl AccountConnector for MetaMaskConnector {
-    fn metadata(&self) -> &ConnectorMetadata {
-        &self.metadata
+impl ConnectorMetadata for MetaMaskConnector {
+    fn metadata(&self) -> &ConnectorId {
+        &Self::ID
     }
 
     fn is_installed(&self) -> bool {
-        if let Some(ethereum) = self.get_ethereum() {
-            is_metamask(&ethereum)
-        } else {
-            false
-        }
-    }
-
-    fn provider(&self) -> Option<JsValue> {
-        self.get_ethereum()
-    }
-
-    async fn connect(&self) -> Result<Address, AccountError> {
-        let ethereum = self
-            .get_ethereum()
-            .ok_or_else(|| AccountError::NotInstalled {
-                connector_name: "MetaMask".to_string(),
-            })?;
-
-        // Use modern RpcClient + Provider pattern with Eip1193 trait
-        let transport = Eip1193Transport::new(ethereum);
-        let client = transport.into_client();
-        let provider = RootProvider::<Ethereum>::new(client);
-
-        let accounts = provider.request_accounts().await
-            .map_err(|e| AccountError::provider(format!("Failed to request accounts: {:?}", e)))?;
-
-        let address = accounts
-            .first()
-            .copied()
-            .ok_or_else(|| AccountError::provider("No accounts returned from MetaMask"))?;
-
-        log::info!("MetaMask connected: {:?}", address);
-
-        Ok(address)
-    }
-
-    async fn reconnect(&self) -> Result<Address, AccountError> {
-        // Try to get accounts without prompting
-        let ethereum = self
-            .get_ethereum()
-            .ok_or_else(|| AccountError::NotInstalled {
-                connector_name: "MetaMask".to_string(),
-            })?;
-
-        let transport = Eip1193Transport::new(ethereum);
-        let client = transport.into_client();
-        let provider = RootProvider::<Ethereum>::new(client);
-
-        // eth_accounts doesn't prompt, unlike eth_requestAccounts
-        let accounts = provider.get_accounts().await
-            .map_err(|e| AccountError::provider(format!("Failed to get accounts: {:?}", e)))?;
-
-        accounts
-            .first()
-            .copied()
-            .ok_or_else(|| AccountError::NotConnected)
-    }
-
-    async fn disconnect(&self) -> Result<(), AccountError> {
-        // MetaMask doesn't have a programmatic disconnect method
-        // The user must disconnect through the MetaMask UI
-        log::info!("MetaMask disconnect requested (manual disconnect required)");
-        Ok(())
-    }
-
-    async fn accounts(&self) -> Result<Vec<Address>, AccountError> {
-        let ethereum = self
-            .get_ethereum()
-            .ok_or(AccountError::NotConnected)?;
-
-        let transport = Eip1193Transport::new(ethereum);
-        let client = transport.into_client();
-        let provider = RootProvider::<Ethereum>::new(client);
-
-        provider.get_accounts().await
-            .map_err(|e| AccountError::provider(format!("Failed to get accounts: {:?}", e)))
-    }
-
-    async fn chain_id(&self) -> Result<u64, AccountError> {
-        // Use the Eip1193ProviderExt blanket implementation
-        self.eth_chain_id().await
+        !self.provider.is_undefined() && !self.provider.is_null()
     }
 
     fn preferred_method(&self) -> ConnectionMethod {
         if self.is_installed() {
             ConnectionMethod::Injected
         } else {
-            // Fall back to WalletConnect QR code if not installed
             ConnectionMethod::WalletConnect
         }
     }
 
     fn mobile_uri(&self, wc_uri: &str) -> Option<String> {
-        // MetaMask mobile deep link
-        Some(format!("https://metamask.app.link/wc?uri={}", urlencoding::encode(wc_uri)))
+        Some(format!(
+            "https://metamask.app.link/wc?uri={}",
+            urlencoding::encode(wc_uri)
+        ))
     }
 
     fn qr_code_uri(&self, wc_uri: &str) -> Option<String> {
-        // For QR code, return the WalletConnect URI wrapped in MetaMask deep link
-        Some(format!("https://metamask.app.link/wc?uri={}", urlencoding::encode(wc_uri)))
+        Some(format!(
+            "https://metamask.app.link/wc?uri={}",
+            urlencoding::encode(wc_uri)
+        ))
+    }
+}
+
+impl Eip1193Connector for MetaMaskConnector {
+    fn js_provider(&self) -> &JsValue {
+        &self.provider
+    }
+
+    fn listeners(&self) -> &ListenerStorage {
+        &self.listeners
     }
 }
