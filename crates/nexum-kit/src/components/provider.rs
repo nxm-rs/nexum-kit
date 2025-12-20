@@ -2,6 +2,8 @@
 //!
 //! Provides all state and configuration to child components.
 
+use alloy::primitives::Address;
+use alloy_chains::Chain;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::spawn_local;
@@ -53,7 +55,53 @@ pub fn NexumKitProvider<T: Theme + Clone + 'static>(
     provide_account_state(account_state);
 
     // Provide query cache
-    provide_query_cache();
+    let query_cache = provide_query_cache();
+
+    // Cache invalidation: invalidate chain-specific queries when chain changes
+    Effect::new({
+        let query_cache = query_cache.clone();
+        move |prev_chain: Option<Option<Chain>>| {
+            let current_chain = account_state.chain.get();
+
+            // Only invalidate if we had a previous chain and it changed
+            if let (Some(Some(prev)), Some(current)) = (prev_chain, current_chain) {
+                if prev.id() != current.id() {
+                    tracing::info!(
+                        target: "nexum_kit::provider",
+                        prev_chain = prev.id(),
+                        new_chain = current.id(),
+                        "chain changed, invalidating cache"
+                    );
+                    query_cache.invalidate_chain(prev.id());
+                }
+            }
+
+            current_chain
+        }
+    });
+
+    // Cache invalidation: invalidate address-specific queries when account changes
+    Effect::new({
+        let query_cache = query_cache.clone();
+        move |prev_address: Option<Option<Address>>| {
+            let current_address = account_state.address.get();
+
+            // Only invalidate if we had a previous address and it changed
+            if let (Some(Some(prev)), Some(current)) = (prev_address, current_address) {
+                if prev != current {
+                    tracing::info!(
+                        target: "nexum_kit::provider",
+                        ?prev,
+                        ?current,
+                        "account changed, invalidating cache"
+                    );
+                    query_cache.invalidate_address(prev);
+                }
+            }
+
+            current_address
+        }
+    });
 
     // Store config for use in effects
     let config_stored = StoredValue::new(config.clone());
