@@ -3,15 +3,14 @@
 //! Provides the central `AccountState` for managing account connection lifecycle.
 //! Uses Leptos signals for reactive state management.
 
-use leptos::prelude::*;
+use std::sync::Arc;
+
 use alloy::primitives::Address;
 use alloy::providers::ProviderBuilder;
+use leptos::prelude::*;
+
 use crate::account::AccountConnector;
 use crate::config::AccountError;
-use wasm_bindgen::prelude::*;
-use wasm_bindgen::JsCast;
-use web_sys::js_sys;
-use std::sync::Arc;
 
 /// Connection status enum
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,7 +45,7 @@ pub struct AccountState {
     /// Current chain ID
     pub chain_id: RwSignal<Option<u64>>,
     /// ID of the connected connector
-    pub connector_id: RwSignal<Option<String>>,
+    pub connector_id: RwSignal<Option<&'static str>>,
     /// Active connector instance
     pub connector: RwSignal<Option<Arc<dyn AccountConnector>>>,
     /// Alloy provider for blockchain operations
@@ -110,7 +109,7 @@ impl AccountState {
 
         // Already connected to this connector
         if self.status.get_untracked() == ConnectionStatus::Connected
-            && self.connector_id.get_untracked().as_ref() == Some(&connector.metadata().id) {
+            && self.connector_id.get_untracked() == Some(connector.metadata().id) {
             log::info!("Already connected to {}", connector.metadata().name);
             return Ok(());
         }
@@ -166,10 +165,6 @@ impl AccountState {
     {
         log::info!("Successfully connected: {:?}", address);
 
-        // Get the ethereum provider from the connector
-        let ethereum_js = connector.provider()
-            .ok_or_else(|| AccountError::provider("Connector did not provide ethereum provider"))?;
-
         // Get current chain ID from wallet
         let chain_id = connector.chain_id().await?;
 
@@ -179,10 +174,8 @@ impl AccountState {
 
         log::info!("Using RPC URL: {} for chain {}", rpc_url, chain_id);
 
-        // Create WalletLayer to route wallet operations through EIP-1193
-        let wallet_layer = alloy_eip1193::WalletLayer::new(ethereum_js.clone());
-
         // Create provider with WalletLayer + HTTP transport
+        let wallet_layer = connector.wallet_layer();
         let url: reqwest::Url = rpc_url.parse()
             .map_err(|e| AccountError::provider(format!("Invalid RPC URL: {}", e)))?;
         let provider = ProviderBuilder::new()
@@ -192,16 +185,16 @@ impl AccountState {
         // Wrap in Arc for Leptos signals
         let provider: AccountProvider = Arc::new(provider);
 
-        // Setup EIP-1193 event listeners for automatic state sync
-        self.setup_event_listeners(&ethereum_js);
-
         // Update all state
         self.address.set(Some(address));
         self.chain_id.set(Some(chain_id));
-        self.connector_id.set(Some(connector.metadata().id.clone()));
+        self.connector_id.set(Some(connector.metadata().id));
         self.connector.set(Some(connector));
         self.provider.set(Some(provider));
         self.status.set(ConnectionStatus::Connected);
+
+        // TODO: Event listeners should be managed by the connector itself
+        // and exposed via callbacks or signals
 
         log::info!("Connection successful");
         Ok(())
@@ -226,165 +219,6 @@ impl AccountState {
         self.status.set(ConnectionStatus::Disconnected);
 
         Ok(())
-    }
-
-    /// Setup EIP-1193 event listeners for automatic state synchronization
-    fn setup_event_listeners(&self, ethereum: &JsValue) {
-        // accountsChanged listener
-        {
-            let address_signal = self.address;
-            let status_signal = self.status;
-
-            let closure = Closure::wrap(Box::new(move |accounts: JsValue| {
-                let current_status = status_signal.get_untracked();
-                if current_status == ConnectionStatus::Disconnected {
-                    log::debug!("accountsChanged event ignored - disconnected");
-                    return;
-                }
-
-                log::debug!("accountsChanged event fired");
-
-                if let Ok(accounts_array) = accounts.dyn_into::<js_sys::Array>() {
-                    if accounts_array.length() > 0 {
-                        if let Some(account_str) = accounts_array.get(0).as_string() {
-                            match account_str.parse::<Address>() {
-                                Ok(address) => {
-                                    log::info!("Account changed to: {:?}", address);
-                                    address_signal.set(Some(address));
-                                }
-                                Err(e) => log::error!("Failed to parse address: {}", e),
-                            }
-                        }
-                    } else {
-                        log::info!("Accounts array empty, disconnected");
-                        address_signal.set(None);
-                        status_signal.set(ConnectionStatus::Disconnected);
-                    }
-                }
-            }) as Box<dyn FnMut(JsValue)>);
-
-            if let Ok(on_fn) = js_sys::Reflect::get(ethereum, &"on".into()) {
-                if let Ok(on_fn) = on_fn.dyn_into::<js_sys::Function>() {
-                    let _ = on_fn.call2(
-                        ethereum,
-                        &"accountsChanged".into(),
-                        closure.as_ref().unchecked_ref(),
-                    );
-                }
-            }
-            closure.forget();
-        }
-
-        // chainChanged listener
-        {
-            let chain_id_signal = self.chain_id;
-            let status_signal = self.status;
-
-            let closure = Closure::wrap(Box::new(move |chain_id_hex: JsValue| {
-                let current_status = status_signal.get_untracked();
-                if current_status == ConnectionStatus::Disconnected {
-                    log::debug!("chainChanged event ignored - disconnected");
-                    return;
-                }
-
-                log::debug!("chainChanged event fired");
-
-                if let Some(chain_id_str) = chain_id_hex.as_string() {
-                    let chain_id_str = chain_id_str.trim_start_matches("0x");
-                    match u64::from_str_radix(chain_id_str, 16) {
-                        Ok(chain_id) => {
-                            log::info!("Chain changed to: {}", chain_id);
-                            chain_id_signal.set(Some(chain_id));
-                        }
-                        Err(e) => log::error!("Failed to parse chain ID: {}", e),
-                    }
-                }
-            }) as Box<dyn FnMut(JsValue)>);
-
-            if let Ok(on_fn) = js_sys::Reflect::get(ethereum, &"on".into()) {
-                if let Ok(on_fn) = on_fn.dyn_into::<js_sys::Function>() {
-                    let _ = on_fn.call2(
-                        ethereum,
-                        &"chainChanged".into(),
-                        closure.as_ref().unchecked_ref(),
-                    );
-                }
-            }
-            closure.forget();
-        }
-
-        // disconnect listener
-        {
-            let status_signal = self.status;
-            let address_signal = self.address;
-            let chain_id_signal = self.chain_id;
-            let provider_signal = self.provider;
-            let connector_id_signal = self.connector_id;
-
-            let closure = Closure::wrap(Box::new(move |_error: JsValue| {
-                let current_status = status_signal.get_untracked();
-                if current_status == ConnectionStatus::Disconnected {
-                    log::debug!("disconnect event ignored - already disconnected");
-                    return;
-                }
-
-                log::info!("Disconnect event - clearing state");
-                status_signal.set(ConnectionStatus::Disconnected);
-                address_signal.set(None);
-                chain_id_signal.set(None);
-                provider_signal.set(None);
-                connector_id_signal.set(None);
-            }) as Box<dyn FnMut(JsValue)>);
-
-            if let Ok(on_fn) = js_sys::Reflect::get(ethereum, &"on".into()) {
-                if let Ok(on_fn) = on_fn.dyn_into::<js_sys::Function>() {
-                    let _ = on_fn.call2(
-                        ethereum,
-                        &"disconnect".into(),
-                        closure.as_ref().unchecked_ref(),
-                    );
-                }
-            }
-            closure.forget();
-        }
-
-        // connect listener
-        {
-            let status_signal = self.status;
-            let chain_id_signal = self.chain_id;
-
-            let closure = Closure::wrap(Box::new(move |connect_info: JsValue| {
-                let current_status = status_signal.get_untracked();
-                if current_status == ConnectionStatus::Connected {
-                    log::debug!("connect event ignored - already connected");
-                    return;
-                }
-
-                log::info!("Connect event received");
-                if let Ok(chain_id_hex) = js_sys::Reflect::get(&connect_info, &"chainId".into()) {
-                    if let Some(chain_id_str) = chain_id_hex.as_string() {
-                        let chain_id_str = chain_id_str.trim_start_matches("0x");
-                        if let Ok(chain_id) = u64::from_str_radix(chain_id_str, 16) {
-                            log::debug!("Chain ID from connect event: {}", chain_id);
-                            chain_id_signal.set(Some(chain_id));
-                        }
-                    }
-                }
-            }) as Box<dyn FnMut(JsValue)>);
-
-            if let Ok(on_fn) = js_sys::Reflect::get(ethereum, &"on".into()) {
-                if let Ok(on_fn) = on_fn.dyn_into::<js_sys::Function>() {
-                    let _ = on_fn.call2(
-                        ethereum,
-                        &"connect".into(),
-                        closure.as_ref().unchecked_ref(),
-                    );
-                }
-            }
-            closure.forget();
-        }
-
-        log::info!("EIP-1193 event listeners setup complete");
     }
 }
 
