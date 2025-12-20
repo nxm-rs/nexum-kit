@@ -17,9 +17,43 @@ use alloy::dyn_abi::eip712::TypedData;
 use alloy::primitives::Address;
 use alloy_eip1193::prelude::*;
 
+const LOG_LEVEL_STORAGE_KEY: &str = "nexum_kit_log_level";
+
+/// Get the log level from localStorage, defaulting to INFO
+fn get_stored_log_level() -> tracing::Level {
+    let window: Option<web_sys::Window> = web_sys::window();
+    let storage: Option<web_sys::Storage> = window
+        .and_then(|w| w.local_storage().ok().flatten());
+    let level_str: Option<String> = storage
+        .and_then(|s| s.get_item(LOG_LEVEL_STORAGE_KEY).ok().flatten());
+
+    level_str
+        .and_then(|level| match level.to_lowercase().as_str() {
+            "trace" => Some(tracing::Level::TRACE),
+            "debug" => Some(tracing::Level::DEBUG),
+            "info" => Some(tracing::Level::INFO),
+            "warn" => Some(tracing::Level::WARN),
+            "error" => Some(tracing::Level::ERROR),
+            _ => None,
+        })
+        .unwrap_or(tracing::Level::INFO)
+}
+
 fn main() {
-    console_log::init_with_level(log::Level::Debug).unwrap();
     console_error_panic_hook::set_once();
+
+    // Get log level from localStorage (persisted across reloads)
+    let log_level = get_stored_log_level();
+
+    // Initialize wasm-tracing with proper browser console colors
+    let config = wasm_tracing::WASMLayerConfigBuilder::new()
+        .set_max_level(log_level)
+        .set_console_config(wasm_tracing::ConsoleConfig::ReportWithConsoleColor)
+        .build();
+    wasm_tracing::set_as_global_default_with_config(config);
+
+    // Log the current level so users know what's active
+    tracing::info!(level = %log_level, "tracing initialized (change with localStorage.setItem('{}', 'debug'))", LOG_LEVEL_STORAGE_KEY);
 
     mount_to_body(|| {
         view! {
@@ -51,6 +85,66 @@ impl ThemeMode {
             Self::Midnight => "Midnight",
         }
     }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum LogLevel {
+    Trace,
+    Debug,
+    Info,
+    Warn,
+    Error,
+}
+
+impl LogLevel {
+    fn all() -> &'static [LogLevel] {
+        &[LogLevel::Trace, LogLevel::Debug, LogLevel::Info, LogLevel::Warn, LogLevel::Error]
+    }
+
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Trace => "trace",
+            Self::Debug => "debug",
+            Self::Info => "info",
+            Self::Warn => "warn",
+            Self::Error => "error",
+        }
+    }
+
+    fn from_str(s: &str) -> Option<Self> {
+        match s.to_lowercase().as_str() {
+            "trace" => Some(Self::Trace),
+            "debug" => Some(Self::Debug),
+            "info" => Some(Self::Info),
+            "warn" => Some(Self::Warn),
+            "error" => Some(Self::Error),
+            _ => None,
+        }
+    }
+}
+
+/// Save log level to localStorage and reload the page
+fn set_log_level(level: LogLevel) {
+    if let Some(window) = web_sys::window() {
+        if let Ok(Some(storage)) = window.local_storage() {
+            let _ = storage.set_item(LOG_LEVEL_STORAGE_KEY, level.name());
+            tracing::info!(level = level.name(), "log level changed, reloading...");
+            let _ = window.location().reload();
+        }
+    }
+}
+
+/// Get current log level from localStorage
+fn current_log_level() -> LogLevel {
+    let window: Option<web_sys::Window> = web_sys::window();
+    let storage: Option<web_sys::Storage> = window
+        .and_then(|w| w.local_storage().ok().flatten());
+    let level_str: Option<String> = storage
+        .and_then(|s| s.get_item(LOG_LEVEL_STORAGE_KEY).ok().flatten());
+
+    level_str
+        .and_then(|s| LogLevel::from_str(&s))
+        .unwrap_or(LogLevel::Info)
 }
 
 #[component]
@@ -190,7 +284,30 @@ fn AppContent(
                     >
                         "Features Implemented"
                     </h2>
-                    <div class="flex gap-2">
+                    <div class="flex gap-2 items-center">
+                        // Log level selector
+                        <select
+                            class="px-2 py-1 rounded-lg text-sm font-medium border-none cursor-pointer"
+                            style="background: var(--nk-colors-menuItemBackground); color: var(--nk-colors-modalText);"
+                            on:change=move |ev| {
+                                let value = event_target_value(&ev);
+                                if let Some(level) = LogLevel::from_str(&value) {
+                                    set_log_level(level);
+                                }
+                            }
+                        >
+                            {LogLevel::all().iter().map(|level| {
+                                let is_current = current_log_level() == *level;
+                                view! {
+                                    <option
+                                        value=level.name()
+                                        selected=is_current
+                                    >
+                                        {format!("Log: {}", level.name())}
+                                    </option>
+                                }
+                            }).collect_view()}
+                        </select>
                         <button
                             class="px-3 py-1 rounded-lg text-sm font-medium"
                             style="background: var(--nk-colors-accentColor); color: var(--nk-colors-accentColorForeground);"
@@ -860,7 +977,7 @@ fn DemoSection(
     // Debug: Log connection status
     Effect::new({
         move |_| {
-            log::info!("DemoSection - is_connected: {}, address: {:?}",
+            tracing::info!("DemoSection - is_connected: {}, address: {:?}",
                 state.is_connected(),
                 state.address.get()
             );
@@ -901,19 +1018,19 @@ fn DemoSection(
                     match signer.sign_message(message).await {
                         Ok(signature) => {
                             let sig_str = format!("0x{}", hex::encode(signature.as_bytes()));
-                            log::info!("Personal Sign signature: {}", sig_str);
+                            tracing::info!("Personal Sign signature: {}", sig_str);
                             set_signature_result.set(Some(sig_str));
                         }
                         Err(e) => {
                             let err_msg = format!("Sign failed: {:?}", e);
-                            log::error!("{}", err_msg);
+                            tracing::error!("{}", err_msg);
                             set_signature_result.set(Some(err_msg));
                         }
                     }
                 }
                 Err(e) => {
                     let err_msg = format!("Failed to get ethereum: {:?}", e);
-                    log::error!("{}", err_msg);
+                    tracing::error!("{}", err_msg);
                     set_signature_result.set(Some(err_msg));
                 }
             }
@@ -963,26 +1080,26 @@ fn DemoSection(
                         }
                     });
 
-                    log::info!("EIP-712 typed data: {}", serde_json::to_string_pretty(&typed_data_json).unwrap());
+                    tracing::info!("EIP-712 typed data: {}", serde_json::to_string_pretty(&typed_data_json).unwrap());
 
                     let typed_data: TypedData = serde_json::from_value(typed_data_json).unwrap();
 
                     match signer.sign_dynamic_typed_data(&typed_data).await {
                         Ok(signature) => {
                             let sig_str = format!("0x{}", hex::encode(signature.as_bytes()));
-                            log::info!("EIP-712 signature: {}", sig_str);
+                            tracing::info!("EIP-712 signature: {}", sig_str);
                             set_typed_signature_result.set(Some(sig_str));
                         }
                         Err(e) => {
                             let err_msg = format!("Sign failed: {:?}", e);
-                            log::error!("{}", err_msg);
+                            tracing::error!("{}", err_msg);
                             set_typed_signature_result.set(Some(err_msg));
                         }
                     }
                 }
                 Err(e) => {
                     let err_msg = format!("Failed to get ethereum: {:?}", e);
-                    log::error!("{}", err_msg);
+                    tracing::error!("{}", err_msg);
                     set_typed_signature_result.set(Some(err_msg));
                 }
             }
@@ -1008,12 +1125,12 @@ fn DemoSection(
                 Ok(balance) => {
                     let eth_balance = balance.to::<u128>() as f64 / 1e18;
                     let result = format!("{:.6} ETH", eth_balance);
-                    log::info!("My balance: {}", result);
+                    tracing::info!("My balance: {}", result);
                     set_balance_result.set(Some(result));
                 }
                 Err(e) => {
                     let err_msg = format!("Failed: {:?}", e);
-                    log::error!("{}", err_msg);
+                    tracing::error!("{}", err_msg);
                     set_balance_result.set(Some(err_msg));
                 }
             }
@@ -1042,12 +1159,12 @@ fn DemoSection(
                 Ok(balance) => {
                     let eth_balance = balance.to::<u128>() as f64 / 1e18;
                     let result = format!("{:.6} ETH", eth_balance);
-                    log::info!("vitalik.eth balance: {}", result);
+                    tracing::info!("vitalik.eth balance: {}", result);
                     set_vitalik_balance_result.set(Some(result));
                 }
                 Err(e) => {
                     let err_msg = format!("Failed: {:?}", e);
-                    log::error!("{}", err_msg);
+                    tracing::error!("{}", err_msg);
                     set_vitalik_balance_result.set(Some(err_msg));
                 }
             }
@@ -1070,12 +1187,12 @@ fn DemoSection(
             match provider.get_block_number().await {
                 Ok(block_num) => {
                     let result = format!("Block #{}", block_num);
-                    log::info!("Current {}", result);
+                    tracing::info!("Current {}", result);
                     set_block_number_result.set(Some(result));
                 }
                 Err(e) => {
                     let err_msg = format!("Failed: {:?}", e);
-                    log::error!("{}", err_msg);
+                    tracing::error!("{}", err_msg);
                     set_block_number_result.set(Some(err_msg));
                 }
             }
@@ -1101,7 +1218,7 @@ fn DemoSection(
             let from_addr = addr.unwrap();
 
             // First, switch to Gnosis Chain (chain ID 100) using direct RPC call
-            log::info!("Switching to Gnosis Chain...");
+            tracing::info!("Switching to Gnosis Chain...");
 
             // Get ethereum provider to switch chains
             match Eip1193Transport::get_ethereum() {
@@ -1123,12 +1240,12 @@ fn DemoSection(
 
                     match transport.request::<_, ()>("wallet_switchEthereumChain", switch_params).await {
                         Ok(_) => {
-                            log::info!("Switched to Gnosis Chain");
+                            tracing::info!("Switched to Gnosis Chain");
                             set_send_tx_result.set(Some("Creating transaction on Gnosis...".to_string()));
                         }
                         Err(e) => {
                             let user_msg = format!("❌ {}", e.user_message());
-                            log::error!("Chain switch error: {} (code: {})", e, e.code());
+                            tracing::error!("Chain switch error: {} (code: {})", e, e.code());
                             set_send_tx_result.set(Some(user_msg));
                             return;
                         }
@@ -1136,7 +1253,7 @@ fn DemoSection(
                 }
                 Err(e) => {
                     let err_msg = format!("Failed to get ethereum: {:?}", e);
-                    log::error!("{}", err_msg);
+                    tracing::error!("{}", err_msg);
                     set_send_tx_result.set(Some(err_msg));
                     return;
                 }
@@ -1151,20 +1268,20 @@ fn DemoSection(
                 .to(from_addr)
                 .value(alloy::primitives::U256::from(10_000_000_000_000u128)); // 0.00001 xDAI
 
-            log::info!("Sending transaction on Gnosis Chain: {:?}", tx);
+            tracing::info!("Sending transaction on Gnosis Chain: {:?}", tx);
             set_send_tx_result.set(Some("Waiting for approval...".to_string()));
 
             match provider.send_transaction(tx).await {
                 Ok(pending_tx) => {
                     let tx_hash = *pending_tx.tx_hash();
                     let result = format!("✅ Tx sent on Gnosis!\nHash: {:?}\nView: https://gnosisscan.io/tx/{:?}", tx_hash, tx_hash);
-                    log::info!("Transaction sent: {:?}", tx_hash);
+                    tracing::info!("Transaction sent: {:?}", tx_hash);
                     set_send_tx_result.set(Some(result));
                 }
                 Err(e) => {
                     // Use the helper to extract EIP-1193 error and format user message
                     let user_msg = format_transport_error(&e);
-                    log::error!("Transaction error: {}", e);
+                    tracing::error!("Transaction error: {}", e);
                     set_send_tx_result.set(Some(user_msg));
                 }
             }
