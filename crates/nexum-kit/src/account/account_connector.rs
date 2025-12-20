@@ -9,6 +9,19 @@ use serde::{Deserialize, Serialize};
 use super::IntoAlloyProvider;
 use crate::config::AccountError;
 
+/// Disconnect event info.
+#[derive(Debug, Clone, Default)]
+pub struct DisconnectInfo {
+    pub code: Option<i32>,
+    pub message: Option<String>,
+}
+
+/// Connect event info.
+#[derive(Debug, Clone, Copy)]
+pub struct ConnectInfo {
+    pub chain: Chain,
+}
+
 /// Download URLs for different platforms.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct DownloadUrls {
@@ -95,8 +108,31 @@ pub trait ConnectionLifecycle: IntoAlloyProvider {
     }
 }
 
-/// Complete connector: metadata + lifecycle + provider.
-#[async_trait(?Send)]
-pub trait AccountConnector: ConnectorMetadata + ConnectionLifecycle {}
+/// Event subscription for connector state changes.
+///
+/// Connectors implement this to notify the application of state changes.
+/// This is the generic interface used by `AccountState` - specific connector
+/// types (like EIP-1193) may have richer event APIs that map to this.
+///
+/// Uses boxed callbacks for dyn-compatibility.
+pub trait ConnectorEvents: Send + Sync {
+    /// Subscribe to account changes. Called when wallet switches accounts.
+    fn on_accounts_changed(&self, callback: Box<dyn Fn(Vec<Address>) + 'static>);
 
-impl<T: ConnectorMetadata + ConnectionLifecycle> AccountConnector for T {}
+    /// Subscribe to chain changes. Called when wallet switches networks.
+    fn on_chain_changed(&self, callback: Box<dyn Fn(Chain) + 'static>);
+
+    /// Subscribe to disconnect events.
+    fn on_disconnect(&self, callback: Box<dyn Fn(DisconnectInfo) + 'static>);
+
+    /// Subscribe to connect events (e.g., reconnection).
+    fn on_connect(&self, callback: Box<dyn Fn(ConnectInfo) + 'static>);
+
+    /// Remove all event listeners.
+    fn remove_all_listeners(&self);
+}
+
+/// Complete connector: metadata + lifecycle + events + provider.
+pub trait AccountConnector: ConnectorMetadata + ConnectionLifecycle + ConnectorEvents {}
+
+impl<T: ConnectorMetadata + ConnectionLifecycle + ConnectorEvents> AccountConnector for T {}
