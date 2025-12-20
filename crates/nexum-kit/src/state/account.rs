@@ -8,7 +8,7 @@ use alloy_chains::Chain;
 use leptos::prelude::*;
 
 use crate::account::AccountConnector;
-use crate::config::AccountError;
+use crate::config::{AccountError, Storage, storage_keys};
 
 /// Connection status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,10 +76,16 @@ impl AccountState {
     }
 
     /// Connect to an account via a connector.
-    pub async fn connect<C, F>(&self, connector: Arc<C>, rpc_url_fn: F) -> Result<(), AccountError>
+    pub async fn connect<C, F, S>(
+        &self,
+        connector: Arc<C>,
+        rpc_url_fn: F,
+        storage: Option<&S>,
+    ) -> Result<(), AccountError>
     where
         C: AccountConnector + 'static,
         F: Fn(Chain) -> Option<String> + Clone + 'static,
+        S: Storage + ?Sized,
     {
         if self.status.get_untracked() == ConnectionStatus::Connecting {
             log::warn!("Connection already in progress");
@@ -100,7 +106,7 @@ impl AccountState {
         self.error.set(None);
 
         match connector.connect().await {
-            Ok(address) => self.finalize_connection(connector, address, rpc_url_fn).await,
+            Ok(address) => self.finalize_connection(connector, address, rpc_url_fn, storage).await,
             Err(e) => {
                 log::error!("Failed to connect: {:?}", e);
                 self.status.set(ConnectionStatus::Disconnected);
@@ -111,34 +117,77 @@ impl AccountState {
     }
 
     /// Attempt silent reconnection (for auto-reconnect).
-    pub async fn reconnect<C, F>(&self, connector: Arc<C>, rpc_url_fn: F) -> Result<(), AccountError>
+    pub async fn reconnect<C, F, S>(
+        &self,
+        connector: Arc<C>,
+        rpc_url_fn: F,
+        storage: Option<&S>,
+    ) -> Result<(), AccountError>
     where
         C: AccountConnector + 'static,
         F: Fn(Chain) -> Option<String> + Clone + 'static,
+        S: Storage + ?Sized,
     {
         log::info!("Attempting silent reconnection to: {}", connector.metadata().name);
         self.status.set(ConnectionStatus::Reconnecting);
         self.error.set(None);
 
         match connector.reconnect().await {
-            Ok(address) => self.finalize_connection(connector, address, rpc_url_fn).await,
+            Ok(address) => self.finalize_connection(connector, address, rpc_url_fn, storage).await,
             Err(e) => {
                 log::debug!("Silent reconnection failed: {:?}", e);
                 self.status.set(ConnectionStatus::Disconnected);
+                // Clear stored connector on failed reconnect
+                if let Some(storage) = storage {
+                    storage.remove(storage_keys::LAST_CONNECTOR);
+                }
                 Err(e)
             }
         }
     }
 
-    async fn finalize_connection<C, F>(
+    /// Attempt silent reconnection with a dynamic connector (for auto-reconnect from config).
+    ///
+    /// This is the same as `reconnect` but accepts `Arc<dyn AccountConnector>` directly.
+    pub async fn reconnect_dyn<F, S>(
+        &self,
+        connector: Arc<dyn AccountConnector>,
+        rpc_url_fn: F,
+        storage: Option<&S>,
+    ) -> Result<(), AccountError>
+    where
+        F: Fn(Chain) -> Option<String> + Clone + 'static,
+        S: Storage + ?Sized,
+    {
+        log::info!("Attempting silent reconnection to: {}", connector.metadata().name);
+        self.status.set(ConnectionStatus::Reconnecting);
+        self.error.set(None);
+
+        match connector.reconnect().await {
+            Ok(address) => self.finalize_connection_dyn(connector, address, rpc_url_fn, storage).await,
+            Err(e) => {
+                log::debug!("Silent reconnection failed: {:?}", e);
+                self.status.set(ConnectionStatus::Disconnected);
+                // Clear stored connector on failed reconnect
+                if let Some(storage) = storage {
+                    storage.remove(storage_keys::LAST_CONNECTOR);
+                }
+                Err(e)
+            }
+        }
+    }
+
+    async fn finalize_connection<C, F, S>(
         &self,
         connector: Arc<C>,
         address: Address,
         rpc_url_fn: F,
+        storage: Option<&S>,
     ) -> Result<(), AccountError>
     where
         C: AccountConnector + 'static,
         F: Fn(Chain) -> Option<String> + Clone + 'static,
+        S: Storage + ?Sized,
     {
         log::info!("Connected: {:?}", address);
 
@@ -158,6 +207,61 @@ impl AccountState {
 
         // Set up EIP-1193 event listeners
         self.setup_event_listeners(&connector, rpc_url_fn);
+
+        // Persist connector ID for auto-reconnect
+        let connector_id = connector.metadata().id;
+        if let Some(storage) = storage {
+            storage.set(storage_keys::LAST_CONNECTOR, connector_id);
+            log::debug!("Saved last connector: {}", connector_id);
+        }
+
+        // Update state
+        self.address.set(Some(address));
+        self.chain.set(Some(chain));
+        self.connector.set(Some(connector));
+        self.provider.set(Some(provider));
+        self.status.set(ConnectionStatus::Connected);
+
+        log::info!("Connection successful");
+        Ok(())
+    }
+
+    async fn finalize_connection_dyn<F, S>(
+        &self,
+        connector: Arc<dyn AccountConnector>,
+        address: Address,
+        rpc_url_fn: F,
+        storage: Option<&S>,
+    ) -> Result<(), AccountError>
+    where
+        F: Fn(Chain) -> Option<String> + Clone + 'static,
+        S: Storage + ?Sized,
+    {
+        log::info!("Connected: {:?}", address);
+
+        let chain = connector.chain().await?;
+
+        let rpc_url = rpc_url_fn(chain)
+            .ok_or_else(|| AccountError::NoRpcConfigured { chain_id: chain.id() })?;
+
+        log::info!("Using RPC: {} for {:?}", rpc_url, chain);
+
+        let wallet_layer = connector.wallet_layer();
+        let url: reqwest::Url = rpc_url
+            .parse()
+            .map_err(|e| AccountError::provider(format!("Invalid RPC URL: {}", e)))?;
+        let provider = ProviderBuilder::new().layer(wallet_layer).connect_http(url);
+        let provider: AccountProvider = Arc::new(provider);
+
+        // Set up EIP-1193 event listeners
+        self.setup_event_listeners_dyn(&connector, rpc_url_fn);
+
+        // Persist connector ID for auto-reconnect
+        let connector_id = connector.metadata().id;
+        if let Some(storage) = storage {
+            storage.set(storage_keys::LAST_CONNECTOR, connector_id);
+            log::debug!("Saved last connector: {}", connector_id);
+        }
 
         // Update state
         self.address.set(Some(address));
@@ -240,11 +344,92 @@ impl AccountState {
         }));
     }
 
-    pub async fn disconnect(&self) -> Result<(), AccountError> {
+    fn setup_event_listeners_dyn<F>(&self, connector: &Arc<dyn AccountConnector>, rpc_url_fn: F)
+    where
+        F: Fn(Chain) -> Option<String> + Clone + 'static,
+    {
+        // Capture signals for use in callbacks
+        let address_signal = self.address;
+        let chain_signal = self.chain;
+        let status_signal = self.status;
+        let provider_signal = self.provider;
+        let connector_signal = self.connector;
+
+        // Account changes
+        connector.on_accounts_changed(Box::new(move |accounts| {
+            log::info!("Accounts changed: {:?}", accounts);
+            if let Some(addr) = accounts.first() {
+                address_signal.set(Some(*addr));
+            } else {
+                // No accounts = disconnected
+                log::info!("No accounts, disconnecting");
+                address_signal.set(None);
+                chain_signal.set(None);
+                connector_signal.set(None);
+                provider_signal.set(None);
+                status_signal.set(ConnectionStatus::Disconnected);
+            }
+        }));
+
+        // Chain changes - need to rebuild provider with new RPC
+        let connector_for_chain = connector.clone();
+        let rpc_url_fn_clone = rpc_url_fn.clone();
+        connector.on_chain_changed(Box::new(move |chain| {
+            log::info!("Chain changed: {:?}", chain);
+            chain_signal.set(Some(chain));
+
+            // Rebuild provider for new chain
+            if let Some(rpc_url) = rpc_url_fn_clone(chain) {
+                if let Ok(url) = rpc_url.parse::<reqwest::Url>() {
+                    let wallet_layer = connector_for_chain.wallet_layer();
+                    let new_provider = ProviderBuilder::new().layer(wallet_layer).connect_http(url);
+                    provider_signal.set(Some(Arc::new(new_provider)));
+                    log::info!("Provider rebuilt for chain {:?}", chain);
+                }
+            } else {
+                log::warn!("No RPC URL configured for chain {:?}", chain);
+            }
+        }));
+
+        // Disconnect event
+        connector.on_disconnect(Box::new(move |info| {
+            log::info!(
+                "Disconnect event: {} (code: {:?})",
+                info.message.as_deref().unwrap_or("unknown"),
+                info.code
+            );
+            address_signal.set(None);
+            chain_signal.set(None);
+            connector_signal.set(None);
+            provider_signal.set(None);
+            status_signal.set(ConnectionStatus::Disconnected);
+        }));
+
+        // Connect event (reconnection)
+        let chain_signal_connect = self.chain;
+        connector.on_connect(Box::new(move |info| {
+            log::info!("Connect event: {:?}", info.chain);
+            chain_signal_connect.set(Some(info.chain));
+        }));
+    }
+
+    /// Disconnect from the current account.
+    ///
+    /// If storage is provided, clears the stored connector ID to prevent auto-reconnect.
+    pub async fn disconnect<S>(&self, storage: Option<&S>) -> Result<(), AccountError>
+    where
+        S: Storage + ?Sized,
+    {
         log::info!("Disconnecting");
 
         if let Some(connector) = self.connector.get_untracked() {
             let _ = connector.disconnect().await;
+        }
+
+        // Clear stored connector to prevent auto-reconnect
+        if let Some(storage) = storage {
+            storage.remove(storage_keys::LAST_CONNECTOR);
+            log::debug!("Cleared stored connector");
         }
 
         self.address.set(None);
