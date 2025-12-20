@@ -97,7 +97,7 @@ pub use account::{
     AccountConnector,
     ConnectorMetadata,
     ConnectionLifecycle,
-    ConnectorId,
+    ConnectorInfo,
     ConnectionMethod,
     // Connector implementations
     Eip1193Connector,
