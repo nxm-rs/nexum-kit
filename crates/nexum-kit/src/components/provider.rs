@@ -4,11 +4,12 @@
 
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
+use wasm_bindgen_futures::spawn_local;
 use web_sys::HtmlStyleElement;
 use crate::state::modal::provide_modal_state;
 use crate::state::account::{AccountState, provide_account_state};
 use crate::state::transaction::provide_transaction_store;
-use crate::config::NexumKitConfig;
+use crate::config::{NexumKitConfig, storage_keys};
 use crate::theme::{Theme, ThemeOptions};
 use crate::i18n::{Locale, provide_i18n};
 
@@ -50,6 +51,9 @@ pub fn NexumKitProvider<T: Theme + Clone + 'static>(
     let account_state = AccountState::new();
     provide_account_state(account_state);
 
+    // Store config for use in effects
+    let config_stored = StoredValue::new(config.clone());
+
     // Provide config as context
     provide_context(config);
 
@@ -58,6 +62,71 @@ pub fn NexumKitProvider<T: Theme + Clone + 'static>(
 
     // Provide i18n
     provide_i18n(locale.unwrap_or_default());
+
+    // Auto-reconnect on mount (runs once)
+    // Use StoredValue to track if we've already attempted auto-reconnect
+    let reconnect_attempted = StoredValue::new(false);
+
+    Effect::new(move |_| {
+        // Only attempt once per provider lifetime
+        if reconnect_attempted.get_value() {
+            return;
+        }
+        reconnect_attempted.set_value(true);
+
+        let cfg = config_stored.get_value();
+        if !cfg.auto_reconnect {
+            log::debug!("Auto-reconnect: disabled in config");
+            return;
+        }
+
+        // Don't reconnect if already connected
+        if account_state.is_connected() {
+            log::debug!("Auto-reconnect: already connected");
+            return;
+        }
+
+        // Check for stored connector
+        let last_connector_id = cfg.storage.get(storage_keys::LAST_CONNECTOR);
+        let Some(connector_id) = last_connector_id else {
+            log::debug!("Auto-reconnect: no stored connector");
+            return;
+        };
+
+        log::info!("Auto-reconnect: found stored connector '{}'", connector_id);
+
+        // Find the connector in config
+        let Some(connector) = cfg.find_connector(&connector_id) else {
+            log::warn!("Auto-reconnect: connector '{}' not found in config", connector_id);
+            cfg.storage.remove(storage_keys::LAST_CONNECTOR);
+            return;
+        };
+
+        // Check if connector is installed
+        if !connector.is_installed() {
+            log::debug!("Auto-reconnect: connector '{}' not installed", connector_id);
+            return;
+        }
+
+        // Attempt silent reconnection
+        let storage = cfg.storage.clone();
+        spawn_local(async move {
+            let rpc_url_fn = {
+                let cfg = cfg.clone();
+                move |chain: alloy_chains::Chain| cfg.rpc_url(chain.id()).map(|s| s.to_string())
+            };
+
+            match account_state.reconnect_dyn(connector, rpc_url_fn, Some(storage.as_ref())).await {
+                Ok(()) => {
+                    log::info!("Auto-reconnect: successfully reconnected");
+                }
+                Err(e) => {
+                    log::debug!("Auto-reconnect: failed - {:?}", e);
+                    // Storage is already cleared in reconnect() on failure
+                }
+            }
+        });
+    });
 
     // Build theme with options
     let theme_instance = theme.unwrap_or_default();
