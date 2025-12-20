@@ -76,16 +76,16 @@ impl QueryCache {
 
         match entry {
             Some(entry) if entry.is_expired() => {
-                log::debug!("[QueryCache] EXPIRED: {:?}", key);
+                tracing::debug!(target: "nexum_kit::query_cache", ?key, "cache expired");
                 None
             }
             Some(entry) => {
-                let status = if entry.is_stale() { "STALE" } else { "FRESH" };
-                log::debug!("[QueryCache] HIT ({}): {:?}", status, key);
+                let stale = entry.is_stale();
+                tracing::debug!(target: "nexum_kit::query_cache", ?key, stale, "cache hit");
                 Some(entry.clone())
             }
             None => {
-                log::debug!("[QueryCache] MISS: {:?}", key);
+                tracing::debug!(target: "nexum_kit::query_cache", ?key, "cache miss");
                 None
             }
         }
@@ -93,11 +93,12 @@ impl QueryCache {
 
     /// Set cached data.
     pub fn set<T: Clone + Send + Sync + 'static>(&self, key: QueryKey, data: T, options: &QueryOptions) {
-        log::debug!(
-            "[QueryCache] SET: {:?} (stale_time: {:?}, cache_time: {:?})",
-            key,
-            options.stale_time,
-            options.cache_time
+        tracing::debug!(
+            target: "nexum_kit::query_cache",
+            ?key,
+            stale_time = ?options.stale_time,
+            cache_time = ?options.cache_time,
+            "cache set"
         );
         let entry = CacheEntry::new(data, options);
         if let Ok(mut cache) = self.cache.write() {
@@ -112,7 +113,7 @@ impl QueryCache {
 
     /// Invalidate a specific query.
     pub fn invalidate(&self, key: &QueryKey) {
-        log::debug!("[QueryCache] INVALIDATE: {:?}", key);
+        tracing::debug!(target: "nexum_kit::query_cache", ?key, "invalidate");
         if let Ok(mut cache) = self.cache.write() {
             cache.remove(key);
         }
@@ -131,13 +132,11 @@ impl QueryCache {
                 .collect();
 
             if !keys_to_remove.is_empty() {
-                log::debug!(
-                    "[QueryCache] INVALIDATE_MATCHING: {} keys",
-                    keys_to_remove.len()
+                tracing::debug!(
+                    target: "nexum_kit::query_cache",
+                    count = keys_to_remove.len(),
+                    "invalidate matching"
                 );
-                for key in &keys_to_remove {
-                    log::debug!("[QueryCache]   - {:?}", key);
-                }
             }
 
             for key in keys_to_remove {
@@ -150,7 +149,7 @@ impl QueryCache {
     ///
     /// Called on chain switch to clear stale chain-specific data.
     pub fn invalidate_chain(&self, chain_id: u64) {
-        log::info!("[QueryCache] INVALIDATE_CHAIN: {}", chain_id);
+        tracing::info!(target: "nexum_kit::query_cache", chain_id, "invalidate chain");
         self.invalidate_matching(|key| key.chain_id() == Some(chain_id));
     }
 
@@ -158,16 +157,16 @@ impl QueryCache {
     ///
     /// Called on account switch to clear stale address-specific data.
     pub fn invalidate_address(&self, address: alloy::primitives::Address) {
-        log::info!("[QueryCache] INVALIDATE_ADDRESS: {:?}", address);
+        tracing::info!(target: "nexum_kit::query_cache", ?address, "invalidate address");
         self.invalidate_matching(|key| key.address() == Some(address));
     }
 
     /// Clear the entire cache.
     pub fn clear(&self) {
-        log::info!("[QueryCache] CLEAR: removing all entries");
         if let Ok(mut cache) = self.cache.write() {
-            log::debug!("[QueryCache] Cleared {} entries", cache.len());
+            let count = cache.len();
             cache.clear();
+            tracing::info!(target: "nexum_kit::query_cache", count, "cache cleared");
         }
     }
 
@@ -191,10 +190,11 @@ impl QueryCache {
         if let Ok(mut in_flight) = self.in_flight.write() {
             let entry = in_flight.entry(key.clone()).or_default();
             entry.subscriber_count += 1;
-            log::debug!(
-                "[QueryCache] FETCH_START: {:?} (subscribers: {})",
-                key,
-                entry.subscriber_count
+            tracing::debug!(
+                target: "nexum_kit::query_cache",
+                ?key,
+                subscribers = entry.subscriber_count,
+                "fetch started"
             );
         }
     }
@@ -204,10 +204,11 @@ impl QueryCache {
         if let Ok(mut in_flight) = self.in_flight.write() {
             if let Some(state) = in_flight.get_mut(key) {
                 state.subscriber_count = state.subscriber_count.saturating_sub(1);
-                log::debug!(
-                    "[QueryCache] FETCH_COMPLETE: {:?} (remaining subscribers: {})",
-                    key,
-                    state.subscriber_count
+                tracing::debug!(
+                    target: "nexum_kit::query_cache",
+                    ?key,
+                    remaining = state.subscriber_count,
+                    "fetch complete"
                 );
                 if state.subscriber_count == 0 {
                     in_flight.remove(key);

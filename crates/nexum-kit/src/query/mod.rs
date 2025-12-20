@@ -122,7 +122,7 @@ where
 
         move |_: ()| {
             let Some(key) = key_fn() else {
-                log::trace!("[Query] refetch called but key_fn returned None");
+                tracing::trace!(target: "nexum_kit::query", "refetch called but key is None");
                 return;
             };
 
@@ -131,11 +131,11 @@ where
 
             // Deduplication: skip if already fetching this key
             if cache.is_fetching(&key) {
-                log::debug!("[Query] DEDUPE: skipping duplicate fetch for {:?}", key);
+                tracing::debug!(target: "nexum_kit::query", ?key, "deduplicated");
                 return;
             }
 
-            log::info!("[Query] FETCHING: {:?}", key);
+            tracing::info!(target: "nexum_kit::query", ?key, "fetching");
 
             // Mark as fetching
             cache.mark_fetching(key.clone());
@@ -149,16 +149,16 @@ where
 
                 match result {
                     Ok(value) => {
-                        log::info!("[Query] SUCCESS: {:?}", key_clone);
+                        tracing::info!(target: "nexum_kit::query", key = ?key_clone, "success");
                         // Cache the result
                         cache.set(key_clone.clone(), value.clone(), &options);
                         data.set(Some(value));
                         error.set(None);
                         is_stale.set(false);
                     }
-                    Err(e) => {
-                        log::warn!("[Query] ERROR: {:?} - {:?}", key_clone, e);
-                        error.set(Some(e));
+                    Err(ref e) => {
+                        tracing::warn!(target: "nexum_kit::query", key = ?key_clone, error = ?e, "query failed");
+                        error.set(Some(e.clone()));
                     }
                 }
 
@@ -179,7 +179,7 @@ where
         move |_| {
             let Some(key) = key_fn() else {
                 // No key = disabled query, clear data
-                log::trace!("[Query] Effect: key_fn returned None, clearing state");
+                tracing::trace!(target: "nexum_kit::query", "query disabled, clearing state");
                 data.set(None);
                 error.set(None);
                 is_fetching.set(false);
@@ -187,7 +187,7 @@ where
                 return;
             };
 
-            log::debug!("[Query] Effect triggered for key: {:?}", key);
+            tracing::debug!(target: "nexum_kit::query", ?key, "effect triggered");
             let cache = cache_stored.get_value();
 
             // Check cache first
@@ -198,16 +198,16 @@ where
 
                 // Check if stale - if so, trigger background refetch
                 if entry.is_stale() {
-                    log::debug!("[Query] Using stale data, triggering background refetch: {:?}", key);
+                    tracing::debug!(target: "nexum_kit::query", ?key, "using stale data, refetching");
                     is_stale.set(true);
                     refetch_stored.get_value().run(());
                 } else {
-                    log::debug!("[Query] Using fresh cached data: {:?}", key);
+                    tracing::debug!(target: "nexum_kit::query", ?key, "using fresh cache");
                     is_stale.set(false);
                 }
             } else {
                 // Not in cache, need to fetch
-                log::debug!("[Query] No cache entry, fetching: {:?}", key);
+                tracing::debug!(target: "nexum_kit::query", ?key, "cache miss, fetching");
                 // Don't clear data here - keep stale data visible during refetch
                 refetch_stored.get_value().run(());
             }
