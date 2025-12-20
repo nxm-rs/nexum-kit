@@ -269,7 +269,7 @@ where
         if let Some(shared_result) = existing_waiter {
             // Secondary request - wait for the primary
             let in_flight = self.in_flight.clone();
-            log::debug!("Dedup: waiting for in-flight: eth_getTransactionByHash");
+            tracing::debug!(target: "nexum_kit::dedup", method = "eth_getTransactionByHash", "waiting for in-flight");
 
             return ProviderCall::BoxedFuture(Box::pin(async move {
                 wait_for_result(shared_result, in_flight, key).await
@@ -291,7 +291,7 @@ where
         ProviderCall::BoxedFuture(Box::pin(async move {
             let result = inner_call.await;
 
-            log::debug!("Dedup: primary completed: eth_getTransactionByHash");
+            tracing::debug!(target: "nexum_kit::dedup", method = "eth_getTransactionByHash", "primary completed");
 
             // Store result for waiters
             let cached = match &result {
@@ -331,7 +331,7 @@ where
 
         if let Some(shared_result) = existing_waiter {
             let in_flight = self.in_flight.clone();
-            log::debug!("Dedup: waiting for in-flight: eth_getTransactionReceipt");
+            tracing::debug!(target: "nexum_kit::dedup", method = "eth_getTransactionReceipt", "waiting for in-flight");
 
             return ProviderCall::BoxedFuture(Box::pin(async move {
                 wait_for_result(shared_result, in_flight, key).await
@@ -352,7 +352,7 @@ where
         ProviderCall::BoxedFuture(Box::pin(async move {
             let result = inner_call.await;
 
-            log::debug!("Dedup: primary completed: eth_getTransactionReceipt");
+            tracing::debug!(target: "nexum_kit::dedup", method = "eth_getTransactionReceipt", "primary completed");
 
             let cached = match &result {
                 Ok(value) => match serde_json::to_string(value) {
@@ -384,7 +384,7 @@ where
         };
 
         if let Some(shared_result) = existing_waiter {
-            log::debug!("Dedup: waiting for in-flight: eth_getLogs");
+            tracing::debug!(target: "nexum_kit::dedup", method = "eth_getLogs", "waiting for in-flight");
             return wait_for_result(shared_result, self.in_flight.clone(), key).await;
         }
 
@@ -398,7 +398,7 @@ where
 
         let result = self.inner.get_logs(filter).await;
 
-        log::debug!("Dedup: primary completed: eth_getLogs");
+        tracing::debug!(target: "nexum_kit::dedup", method = "eth_getLogs", "primary completed");
 
         let cached = match &result {
             Ok(value) => match serde_json::to_string(value) {
