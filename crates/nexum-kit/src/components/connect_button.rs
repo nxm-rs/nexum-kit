@@ -1,5 +1,5 @@
 use leptos::prelude::*;
-use leptos::task::spawn_local;
+use crate::context::balance;
 use crate::state::modal::use_modal_state;
 use crate::state::account::account_state;
 use crate::utils::format::format_address;
@@ -100,37 +100,20 @@ pub fn ConnectButton(
     let modal_state = use_modal_state();
     let state = account_state();
 
-    // Balance state - fetched reactively when address/provider/chain changes
-    let (balance_display, set_balance_display) = signal(None::<String>);
+    // Use the balance context function - automatically cached and deduplicated
+    let balance_state = balance(state.address.into());
 
-    // Fetch balance when connected - reacts to address AND chain changes
-    Effect::new({
-        move |_| {
-            let provider = state.provider.get_untracked();
-            let addr = state.address.get();
-            let chain = state.chain.get();
+    // Format balance for display
+    let balance_display = Memo::new(move |_| {
+        let chain = state.chain.get();
+        let symbol = chain
+            .map(|c| get_chain_info(c.id()).symbol)
+            .unwrap_or("ETH");
 
-            if let (Some(provider), Some(addr)) = (provider, addr) {
-                let symbol = chain
-                    .map(|c| get_chain_info(c.id()).symbol)
-                    .unwrap_or("ETH");
-
-                spawn_local(async move {
-                    match provider.get_balance(addr).await {
-                        Ok(balance) => {
-                            let eth_balance = balance.to::<u128>() as f64 / 1e18;
-                            set_balance_display.set(Some(format!("{:.4} {}", eth_balance, symbol)));
-                        }
-                        Err(e) => {
-                            tracing::error!(target: "nexum_kit::connect_button", error = ?e, "failed to fetch balance");
-                            set_balance_display.set(None);
-                        }
-                    }
-                });
-            } else {
-                set_balance_display.set(None);
-            }
-        }
+        balance_state.data.get().map(|bal| {
+            let eth_balance = bal.to::<u128>() as f64 / 1e18;
+            format!("{:.4} {}", eth_balance, symbol)
+        })
     });
 
     // Clone props for use in closures
@@ -343,7 +326,11 @@ pub fn ConnectButton(
                         style=format!("display: {}; padding: 8px 8px 8px 12px;", balance_display_style)
                     >
                         {move || {
-                            balance_display.get().unwrap_or_else(|| "...".to_string())
+                            if balance_state.is_loading() {
+                                "...".to_string()
+                            } else {
+                                balance_display.get().unwrap_or_else(|| "...".to_string())
+                            }
                         }}
                     </div>
 
