@@ -3,8 +3,8 @@
 use wasm_bindgen::JsValue;
 
 use super::eip1193::{Eip1193Connector, ListenerStorage};
-use crate::account::account_connector::{ConnectionMethod, ConnectorId, ConnectorMetadata, DownloadUrls};
-use crate::account::connector::{get_injected_provider, is_metamask, ProviderFlag};
+use crate::account::account_connector::{ConnectionMethod, ConnectorInfo, ConnectorMetadata, DownloadUrls};
+use crate::account::injected::{get_injected_provider, is_metamask, ProviderFlag};
 
 /// MetaMask wallet connector.
 ///
@@ -27,8 +27,8 @@ unsafe impl Send for MetaMaskConnector {}
 unsafe impl Sync for MetaMaskConnector {}
 
 impl MetaMaskConnector {
-    /// MetaMask connector identity.
-    pub const ID: ConnectorId = ConnectorId {
+    /// MetaMask connector info.
+    pub const INFO: ConnectorInfo = ConnectorInfo {
         id: "metamask",
         name: "MetaMask",
         rdns: Some("io.metamask"),
@@ -78,8 +78,8 @@ impl Drop for MetaMaskConnector {
 }
 
 impl ConnectorMetadata for MetaMaskConnector {
-    fn metadata(&self) -> &ConnectorId {
-        &Self::ID
+    fn metadata(&self) -> &ConnectorInfo {
+        &Self::INFO
     }
 
     fn is_installed(&self) -> bool {

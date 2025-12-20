@@ -1,7 +1,7 @@
 pub mod account_connector;
 pub mod alloy_provider;
-pub mod connector;
 pub mod connectors;
+pub mod injected;
 pub mod eip6963;
 pub mod eips;
 
@@ -11,7 +11,7 @@ pub use account_connector::{
     AccountConnector,
     ConnectorMetadata,
     ConnectionLifecycle,
-    ConnectorId,
+    ConnectorInfo,
     DownloadUrls,
     ConnectionMethod,
 };
@@ -27,5 +27,5 @@ pub use eips::{
 pub use connectors::{Eip1193Connector, MetaMaskConnector};
 
 // Utility exports
-pub use connector::get_injected_provider;
+pub use injected::get_injected_provider;
 pub use eip6963::{setup_eip6963_discovery, EIP6963Provider, EIP6963ProviderInfo};
