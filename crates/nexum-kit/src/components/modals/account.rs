@@ -3,6 +3,7 @@ use leptos::callback::{UnsyncCallback, Callback};
 use crate::components::primitives::{Dialog, Text, BoxFontWeight};
 use crate::state::modal::{use_modal_state, ModalType};
 use crate::state::account::account_state;
+use crate::config::NexumKitConfig;
 use crate::utils::format::format_address;
 use wasm_bindgen_futures::spawn_local;
 
@@ -10,15 +11,18 @@ use wasm_bindgen_futures::spawn_local;
 pub fn AccountModal() -> impl IntoView {
     let modal_state = use_modal_state();
     let state = account_state();
+    let config = StoredValue::new(expect_context::<NexumKitConfig>());
 
     let is_open = modal_state.is_open(ModalType::Account);
     let on_close = UnsyncCallback::new(move |_| modal_state.close());
 
     let handle_disconnect = {
         Callback::new(move |_| {
+            let cfg = config.get_value();
+            let storage = cfg.storage.clone();
             spawn_local(async move {
                 log::info!("Disconnecting...");
-                let _ = state.disconnect().await;
+                let _ = state.disconnect(Some(storage.as_ref())).await;
                 modal_state.close();
             });
         })

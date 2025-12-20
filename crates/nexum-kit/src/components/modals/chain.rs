@@ -298,14 +298,14 @@ fn is_testnet(chain_id: u64) -> bool {
 pub fn ChainModal() -> impl IntoView {
     let modal_state = use_modal_state();
     let state = account_state();
-    let config = expect_context::<NexumKitConfig>();
+    let config = StoredValue::new(expect_context::<NexumKitConfig>());
 
     let is_open = modal_state.is_open(ModalType::Chain);
     let on_close = UnsyncCallback::new(move |_: ()| modal_state.close());
 
     // Get available chains from config
     let available_chains = StoredValue::new(
-        config.chains.iter().map(|c| c.id()).collect::<Vec<_>>()
+        config.get_value().chains.iter().map(|c| c.id()).collect::<Vec<_>>()
     );
 
     // Signal for tracking which chain is being switched to (pending state)
@@ -322,8 +322,9 @@ pub fn ChainModal() -> impl IntoView {
     // Handler for disconnect
     let handle_disconnect = {
         Callback::new(move |_: web_sys::MouseEvent| {
+            let storage = config.get_value().storage.clone();
             spawn_local(async move {
-                let _ = state.disconnect().await;
+                let _ = state.disconnect(Some(storage.as_ref())).await;
             });
             modal_state.close();
         })
