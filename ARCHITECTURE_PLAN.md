@@ -1,6 +1,6 @@
 # NexumKit Architecture Plan: State Management & Provider Design
 
-**Version:** 1.0
+**Version:** 2.0
 **Date:** 2025-12-19
 **Status:** Design Phase
 
@@ -15,20 +15,32 @@
 5. [Key Design Decisions](#key-design-decisions)
 6. [Implementation Plan](#implementation-plan)
 7. [Migration Path](#migration-path)
+8. [RainbowKit Props Compatibility](#rainbowkit-props-compatibility)
 
 ---
 
 ## Executive Summary
 
-This document outlines the state management and provider architecture for NexumKit, a Leptos-based wallet connection library. The goal is to create a clean, ergonomic API that provides a single source of truth for wallet state while being idiomatic to Rust/Leptos.
+This document outlines the state management and provider architecture for NexumKit, a Leptos-based account connection library. The goal is to create a clean, ergonomic API that provides a single source of truth for account state while being idiomatic to Rust/Leptos.
 
 ### Key Principles
 
-1. **Single Source of Truth** - All wallet state flows from one central location
+1. **Single Source of Truth** - All account state flows from one central location
 2. **Leptos-Native** - Use signals and context, not React patterns forced into Rust
 3. **Minimal Boilerplate** - Simple setup without excessive provider nesting
 4. **Type Safety** - Leverage Rust's type system for compile-time guarantees
 5. **Flexibility** - Support various use cases (single chain, multi-chain, custom transports)
+6. **Idiomatic Rust** - No "hooks" or "use_" prefixes; use standard Rust naming conventions
+
+### Terminology
+
+| React/RainbowKit | NexumKit (Rust) | Rationale |
+|------------------|-----------------|-----------|
+| Wallet | Account | An account signs transactions - whether hardware (Trezor, Ledger, Keycard) or software (keystores, browser extensions) |
+| Hook (`useX`) | Context function (`x()`) | Leptos idiom - functions that access context |
+| `useAccount()` | `account()` | Direct, idiomatic Rust |
+| `useBalance()` | `balance()` | No prefix needed |
+| `useChainId()` | `chain_id()` | Simple accessor |
 
 ---
 
@@ -44,7 +56,7 @@ NexumKitProvider
 │   ├── address: RwSignal<Option<Address>>
 │   ├── chain_id: RwSignal<Option<u64>>
 │   ├── connector_id: RwSignal<Option<String>>
-│   ├── provider: RwSignal<Option<WalletProvider>>
+│   ├── provider: RwSignal<Option<EIP1193Provider>>
 │   └── transports: HashMap<u64, String>  // RPC URLs
 ├── TransactionStore (localStorage-backed)
 └── i18n (Locale context)
@@ -53,16 +65,16 @@ NexumKitProvider
 ### Current Strengths
 
 1. **Clean signal-based reactivity** - Fine-grained updates
-2. **Context-based state sharing** - Components access state via hooks
-3. **EIP-1193 event sync** - Auto-updates on wallet events
+2. **Context-based state sharing** - Components access state via functions
+3. **EIP-1193 event sync** - Auto-updates on account events
 4. **Transaction persistence** - localStorage integration
 5. **Theme CSS injection** - Dynamic theming
 
 ### Current Weaknesses
 
-1. **No wallet persistence** - Must reconnect on page reload
+1. **No account persistence** - Must reconnect on page reload
 2. **Hard-coded chain info** - Adding chains requires code changes
-3. **Balance hook creates redundant provider** - Doesn't use ConnectionState's provider
+3. **Balance function creates redundant provider** - Doesn't use ConnectionState's provider
 4. **No error boundaries** - Errors not gracefully handled
 5. **Memory leaks** - Event listener closures are leaked
 6. **No auto-reconnect** - Must manually reconnect
@@ -138,8 +150,8 @@ pub struct NexumKitConfig {
     /// Chain configurations with RPC URLs
     pub chains: Vec<ChainConfig>,
 
-    /// Wallet connectors to support
-    pub wallets: Vec<WalletGroup>,
+    /// Account connectors to support
+    pub connectors: Vec<ConnectorGroup>,
 
     /// App metadata for WalletConnect
     pub app_info: AppInfo,
@@ -147,7 +159,7 @@ pub struct NexumKitConfig {
     /// Initial chain ID (defaults to first in chains)
     pub initial_chain_id: Option<u64>,
 
-    /// Auto-reconnect to last wallet on page load
+    /// Auto-reconnect to last account on page load
     pub auto_reconnect: bool,
 
     /// Storage key prefix for localStorage
@@ -165,7 +177,7 @@ pub struct ChainConfig {
     pub testnet: bool,
 }
 
-/// App metadata for wallet connections
+/// App metadata for account connections
 pub struct AppInfo {
     pub name: String,
     pub description: Option<String>,
@@ -173,10 +185,10 @@ pub struct AppInfo {
     pub icon: Option<String>,
 }
 
-/// Grouped wallets for display (like RainbowKit)
-pub struct WalletGroup {
+/// Grouped connectors for display (like RainbowKit)
+pub struct ConnectorGroup {
     pub name: String,
-    pub wallets: Vec<Box<dyn WalletConnector>>,
+    pub connectors: Vec<Box<dyn AccountConnector>>,
 }
 ```
 
@@ -186,15 +198,15 @@ pub struct WalletGroup {
 NexumKitProvider
 │
 ├── NexumKitConfig (provided as context)
-│   └── Static configuration (chains, wallets, app info)
+│   └── Static configuration (chains, connectors, app info)
 │
-├── WalletState (central state - all signals)
+├── AccountState (central state - all signals)
 │   ├── status: RwSignal<ConnectionStatus>
 │   ├── address: RwSignal<Option<Address>>
 │   ├── chain_id: RwSignal<Option<u64>>
-│   ├── connector: RwSignal<Option<Arc<dyn WalletConnector>>>
-│   ├── provider: RwSignal<Option<Arc<WalletProvider>>>
-│   └── error: RwSignal<Option<WalletError>>
+│   ├── connector: RwSignal<Option<Arc<dyn AccountConnector>>>
+│   ├── provider: RwSignal<Option<Arc<EIP1193Provider>>>
+│   └── error: RwSignal<Option<AccountError>>
 │
 ├── ModalState (UI state)
 │   └── current: RwSignal<ModalType>
@@ -213,13 +225,13 @@ NexumKitProvider
     └── options: RwSignal<ThemeOptions>
 ```
 
-### Hook Architecture
+### Context Functions (Idiomatic Rust - No "Hooks")
 
 ```rust
-// Primary hook - returns everything
-pub fn use_wallet() -> WalletContext {
-    WalletContext {
-        // Connection state
+/// Primary context function - returns full account context
+pub fn account() -> AccountContext {
+    AccountContext {
+        // Connection state (read-only signals)
         address: Signal<Option<Address>>,
         chain_id: Signal<Option<u64>>,
         is_connected: Signal<bool>,
@@ -227,29 +239,136 @@ pub fn use_wallet() -> WalletContext {
         is_reconnecting: Signal<bool>,
 
         // Actions
-        connect: Callback<WalletConnector>,
+        connect: Callback<Arc<dyn AccountConnector>>,
         disconnect: Callback<()>,
-        switch_chain: Callback<u64>,
 
         // Provider access
-        provider: Signal<Option<Arc<WalletProvider>>>,
+        provider: Signal<Option<Arc<EIP1193Provider>>>,
 
         // Error state
-        error: Signal<Option<WalletError>>,
+        error: Signal<Option<AccountError>>,
     }
 }
 
-// Specialized hooks (use the same underlying state)
-pub fn use_balance(address: Option<Address>) -> BalanceResult;
-pub fn use_ens_name(address: Option<Address>) -> Option<String>;
-pub fn use_ens_avatar(address: Option<Address>) -> Option<String>;
-pub fn use_chain_id() -> Option<u64>;
-pub fn use_account() -> Option<Address>;
+/// Get current account address
+pub fn address() -> Signal<Option<Address>> {
+    expect_context::<AccountState>().address.into()
+}
 
-// Modal hooks
-pub fn use_connect_modal() -> ModalControls;
-pub fn use_account_modal() -> ModalControls;
-pub fn use_chain_modal() -> ModalControls;
+/// Get balance for an address (uses cache)
+pub fn balance(address: impl Into<MaybeSignal<Option<Address>>>) -> BalanceResult;
+
+/// Get ENS name for an address (uses cache)
+pub fn ens_name(address: impl Into<MaybeSignal<Option<Address>>>) -> Signal<Option<String>>;
+
+/// Get ENS avatar for an address (uses cache)
+pub fn ens_avatar(address: impl Into<MaybeSignal<Option<Address>>>) -> Signal<Option<String>>;
+
+/// Get current chain ID
+pub fn chain_id() -> Signal<Option<u64>>;
+
+/// Modal controls
+pub fn connect_modal() -> ModalControls;
+pub fn account_modal() -> ModalControls;
+pub fn chain_modal() -> ModalControls;
+```
+
+### Account Connector Trait (Core)
+
+The base trait contains only essential connection operations:
+
+```rust
+#[async_trait(?Send)]
+pub trait AccountConnector: Debug {
+    /// Unique identifier for this connector
+    fn id(&self) -> &str;
+
+    /// Display metadata (name, icon, etc.)
+    fn metadata(&self) -> ConnectorMetadata;
+
+    /// Check if account source is available (e.g., extension installed)
+    fn is_installed(&self) -> bool;
+
+    /// Get the raw EIP-1193 provider
+    fn provider(&self) -> Option<EIP1193Provider>;
+
+    /// Request connection - returns first account address
+    async fn connect(&self) -> Result<Address, AccountError>;
+
+    /// Attempt silent reconnection (for auto-reconnect)
+    async fn reconnect(&self) -> Result<Address, AccountError>;
+
+    /// Disconnect from the account
+    async fn disconnect(&self) -> Result<(), AccountError>;
+
+    /// Get all connected account addresses
+    async fn accounts(&self) -> Result<Vec<Address>, AccountError>;
+
+    /// Get current chain ID
+    async fn chain_id(&self) -> Result<u64, AccountError>;
+}
+```
+
+### Account Connector Extension Trait (Chain Operations)
+
+Chain-related operations are in an extension trait:
+
+```rust
+/// Extension trait for chain operations
+#[async_trait(?Send)]
+pub trait AccountConnectorExt: AccountConnector {
+    /// Request chain switch
+    async fn switch_chain(&self, chain_id: u64) -> Result<(), AccountError> {
+        // Default implementation using EIP-3326
+        let provider = self.provider()
+            .ok_or(AccountError::NotConnected)?;
+        provider.request("wallet_switchEthereumChain", &[SwitchChainParams { chain_id }]).await
+    }
+
+    /// Add a new chain to the account source
+    async fn add_chain(&self, chain: &ChainConfig) -> Result<(), AccountError> {
+        // Default implementation using EIP-3085
+        let provider = self.provider()
+            .ok_or(AccountError::NotConnected)?;
+        provider.request("wallet_addEthereumChain", &[chain.to_add_params()]).await
+    }
+
+    /// Switch to chain, adding it first if not present
+    async fn switch_or_add_chain(&self, chain: &ChainConfig) -> Result<(), AccountError> {
+        match self.switch_chain(chain.id).await {
+            Ok(()) => Ok(()),
+            Err(AccountError::ChainNotSupported { .. }) => {
+                self.add_chain(chain).await?;
+                self.switch_chain(chain.id).await
+            }
+            Err(e) => Err(e),
+        }
+    }
+}
+
+// Blanket implementation for all AccountConnector types
+impl<T: AccountConnector> AccountConnectorExt for T {}
+```
+
+### Event Subscription Trait
+
+Separate trait for event subscriptions (not all connectors support this):
+
+```rust
+/// Trait for connectors that support event subscriptions
+pub trait AccountConnectorEvents: AccountConnector {
+    /// Subscribe to account changes
+    fn on_accounts_changed(&self, callback: impl Fn(Vec<Address>) + 'static);
+
+    /// Subscribe to chain changes
+    fn on_chain_changed(&self, callback: impl Fn(u64) + 'static);
+
+    /// Subscribe to disconnect
+    fn on_disconnect(&self, callback: impl Fn() + 'static);
+
+    /// Remove all event listeners (for cleanup)
+    fn remove_listeners(&self);
+}
 ```
 
 ### Query Cache Design
@@ -280,7 +399,7 @@ impl QueryCache {
         &self,
         address: Address,
         chain_id: u64,
-        provider: &WalletProvider,
+        provider: &EIP1193Provider,
     ) -> Result<U256, Error> {
         // Check cache
         if let Some(entry) = self.get_cached_balance(address, chain_id) {
@@ -340,7 +459,7 @@ impl NexumKitProvider {
 **Rationale:**
 - Leptos signals don't require nested providers for sharing state
 - Reduces boilerplate for users
-- All state is accessed via hooks that pull from context
+- All state is accessed via context functions
 - Internal organization can still be modular
 
 **Implementation:**
@@ -355,7 +474,7 @@ pub fn NexumKitProvider(
 ) -> impl IntoView {
     // Provide all contexts
     provide_context(config);
-    provide_context(WalletState::new());
+    provide_context(AccountState::new());
     provide_context(ModalState::new());
     provide_context(QueryCache::new());
     provide_context(TransactionStore::new());
@@ -366,7 +485,7 @@ pub fn NexumKitProvider(
     setup_auto_reconnect();
 
     // Setup EIP-1193 listeners
-    setup_wallet_listeners();
+    setup_account_listeners();
 
     // Inject theme CSS
     inject_theme_css();
@@ -406,15 +525,15 @@ let config = NexumKitConfig::builder()
             .build(),
         sepolia(),
     ])
-    .wallets(vec![
-        WalletGroup::popular(vec![
-            MetaMaskWallet::new(),
-            WalletConnectWallet::new(project_id),
-            CoinbaseWallet::new(),
+    .connectors(vec![
+        ConnectorGroup::popular(vec![
+            MetaMaskConnector::new(),
+            WalletConnectConnector::new(project_id),
+            CoinbaseConnector::new(),
         ]),
-        WalletGroup::other(vec![
-            RainbowWallet::new(),
-            TrustWallet::new(),
+        ConnectorGroup::other(vec![
+            RainbowConnector::new(),
+            TrustConnector::new(),
         ]),
     ])
     .auto_reconnect(true)
@@ -457,62 +576,24 @@ let custom = ChainConfig::new(12345)
     .build();
 ```
 
-### Decision 4: Wallet Connector Abstraction
+### Decision 4: Account Connector Trait Design
 
-**Choice: Trait-based with built-in implementations**
+**Choice: Core trait + Extension traits**
 
 **Rationale:**
-- Consistent interface across wallet types
-- Easy to add new wallets
+- Core trait has minimal required methods
+- Extension trait provides chain operations with default implementations
+- Separate events trait for optional subscription support
+- Easy to implement new connectors
 - Users can implement custom connectors
 
-**Implementation:**
-```rust
-#[async_trait(?Send)]
-pub trait WalletConnector: Debug {
-    /// Unique identifier for this connector
-    fn id(&self) -> &str;
-
-    /// Display metadata
-    fn metadata(&self) -> WalletMetadata;
-
-    /// Check if wallet is available
-    fn is_installed(&self) -> bool;
-
-    /// Get the raw provider (window.ethereum or equivalent)
-    fn get_provider(&self) -> Option<JsValue>;
-
-    /// Request connection
-    async fn connect(&self) -> Result<Address, WalletError>;
-
-    /// Attempt silent reconnection
-    async fn reconnect(&self) -> Result<Address, WalletError>;
-
-    /// Disconnect
-    async fn disconnect(&self) -> Result<(), WalletError>;
-
-    /// Get connected accounts
-    async fn get_accounts(&self) -> Result<Vec<Address>, WalletError>;
-
-    /// Get current chain ID
-    async fn get_chain_id(&self) -> Result<u64, WalletError>;
-
-    /// Request chain switch
-    async fn switch_chain(&self, chain_id: u64) -> Result<(), WalletError>;
-
-    /// Add a new chain to wallet
-    async fn add_chain(&self, chain: &ChainConfig) -> Result<(), WalletError>;
-
-    /// Subscribe to account changes
-    fn on_accounts_changed(&self, callback: Box<dyn Fn(Vec<Address>)>);
-
-    /// Subscribe to chain changes
-    fn on_chain_changed(&self, callback: Box<dyn Fn(u64)>);
-
-    /// Subscribe to disconnect
-    fn on_disconnect(&self, callback: Box<dyn Fn()>);
-}
-```
+**Account Types:**
+| Type | Examples | Provider |
+|------|----------|----------|
+| **Hardware** | Trezor, Ledger, Keycard | Via bridge/USB |
+| **Software** | Keystores, brain wallets | Local signing |
+| **Browser Extension** | MetaMask, Rainbow | Injected EIP-1193 |
+| **Mobile Bridge** | WalletConnect | Relay protocol |
 
 ### Decision 5: Error Handling
 
@@ -526,14 +607,14 @@ pub trait WalletConnector: Debug {
 **Implementation:**
 ```rust
 #[derive(Debug, Clone, thiserror::Error)]
-pub enum WalletError {
+pub enum AccountError {
     #[error("User rejected the request")]
     UserRejected,
 
-    #[error("Wallet not installed")]
-    NotInstalled { wallet_name: String },
+    #[error("Account source not installed")]
+    NotInstalled { connector_name: String },
 
-    #[error("Chain not supported by wallet")]
+    #[error("Chain not supported")]
     ChainNotSupported { chain_id: u64 },
 
     #[error("Already processing a request")]
@@ -542,6 +623,9 @@ pub enum WalletError {
     #[error("Connection timeout")]
     Timeout,
 
+    #[error("Not connected to any account")]
+    NotConnected,
+
     #[error("Provider error: {message}")]
     ProviderError { message: String, code: Option<i32> },
 
@@ -549,13 +633,14 @@ pub enum WalletError {
     Unknown(String),
 }
 
-impl WalletError {
+impl AccountError {
     /// User-friendly message for UI display
     pub fn user_message(&self) -> &str {
         match self {
             Self::UserRejected => "Connection cancelled",
-            Self::NotInstalled { wallet_name } =>
-                &format!("{} is not installed", wallet_name),
+            Self::NotInstalled { connector_name } =>
+                &format!("{} is not installed", connector_name),
+            Self::NotConnected => "No account connected",
             // ...
         }
     }
@@ -600,6 +685,31 @@ let config = NexumKitConfig::builder()
     .build();
 ```
 
+### Decision 7: Idiomatic Rust Naming (No "Hooks")
+
+**Choice: Context functions without `use_` prefix**
+
+**Rationale:**
+- "Hook" is React terminology with specific semantics (rules of hooks)
+- Leptos context functions don't have those restrictions
+- Rust convention: functions that get data are named for what they return
+- Cleaner, more idiomatic API
+
+**Naming Convention:**
+```rust
+// ❌ React-style (avoid)
+use_account()
+use_balance()
+use_chain_id()
+use_connect_modal()
+
+// ✅ Idiomatic Rust
+account()
+balance(address)
+chain_id()
+connect_modal()
+```
+
 ---
 
 ## Implementation Plan
@@ -611,7 +721,8 @@ let config = NexumKitConfig::builder()
    - Pre-defined chain helpers
    - Validation
 
-2. **Refactor WalletState**
+2. **Refactor to AccountState**
+   - Rename from WalletState
    - Add error signal
    - Add reconnecting status
    - Centralize provider creation
@@ -627,52 +738,53 @@ let config = NexumKitConfig::builder()
 
 ### Phase 2: Connector Improvements (Priority: High)
 
-1. **Standardize WalletConnector trait**
-   - Add all required methods
-   - Implement for MetaMask
-   - Add EIP-6963 integration
+1. **Create AccountConnector trait**
+   - Core trait with minimal methods
+   - AccountConnectorExt for chain operations
+   - AccountConnectorEvents for subscriptions
 
-2. **Improve error handling**
-   - Create WalletError enum
+2. **Implement for MetaMask/Injected**
+   - EIP-1193 integration
+   - EIP-6963 multi-provider support
+
+3. **Improve error handling**
+   - Create AccountError enum
    - Map JS errors to Rust errors
    - Add user-friendly messages
 
-3. **Add chain switching**
-   - `switch_chain()` method
-   - `add_chain()` for unknown chains
-   - Update state on chain change
+### Phase 3: Context Function Refinement (Priority: Medium)
 
-### Phase 3: Hook Refinement (Priority: Medium)
-
-1. **Refactor use_wallet()**
-   - Return WalletContext with actions
+1. **Refactor account()**
+   - Return AccountContext with actions
    - Remove duplicate state derivation
 
-2. **Fix use_balance()**
+2. **Fix balance()**
    - Use central provider
    - Add caching via QueryCache
    - React to chain changes
 
-3. **Add new hooks**
-   - `use_chain_id()`
-   - `use_account()`
-   - `use_switch_chain()`
+3. **Add new context functions**
+   - `chain_id()`
+   - `address()`
+   - `ens_name()`
+   - `ens_avatar()`
 
 ### Phase 4: UI Integration (Priority: Medium)
 
 1. **Update ConnectModal**
-   - Use wallet groups
+   - Use connector groups
    - Show installed status
    - Handle errors gracefully
 
 2. **Update ConnectButton**
+   - Maintain RainbowKit prop compatibility
    - Show error states
    - Loading states
    - Proper chain/balance display
 
 3. **Add ChainModal improvements**
    - Dynamic chain list from config
-   - Add chain capability
+   - Add chain capability via AccountConnectorExt
 
 ### Phase 5: Documentation & Examples (Priority: Low)
 
@@ -718,8 +830,84 @@ view! {
 ### Deprecation Strategy
 
 1. Keep old `transports` prop working initially (deprecated warning)
-2. Provide codemod or migration guide
+2. Provide migration guide
 3. Remove deprecated API in next major version
+
+---
+
+## RainbowKit Props Compatibility
+
+NexumKit maintains prop compatibility with RainbowKit where possible, using Rust idioms.
+
+### ConnectButton Props
+
+| RainbowKit Prop | NexumKit Prop | Type | Notes |
+|-----------------|---------------|------|-------|
+| `accountStatus` | `account_status` | `AccountStatus` | Enum: `Avatar`, `Address`, `Full` (default) |
+| `chainStatus` | `chain_status` | `ChainStatus` | Enum: `Icon`, `Name`, `Full`, `None` |
+| `showBalance` | `show_balance` | `ShowBalance` | Enum: `Always`, `Never`, `Responsive` |
+| `label` | `label` | `Option<String>` | Custom button label |
+
+```rust
+// RainbowKit (React)
+<ConnectButton
+  accountStatus="avatar"
+  chainStatus="icon"
+  showBalance={false}
+/>
+
+// NexumKit (Leptos) - maintains same prop names, uses Rust enums
+<ConnectButton
+    account_status=AccountStatus::Avatar
+    chain_status=ChainStatus::Icon
+    show_balance=ShowBalance::Never
+/>
+```
+
+### ConnectButton.Custom
+
+```rust
+// RainbowKit (React)
+<ConnectButton.Custom>
+  {({ account, chain, openConnectModal }) => (
+    <button onClick={openConnectModal}>Connect</button>
+  )}
+</ConnectButton.Custom>
+
+// NexumKit (Leptos) - uses render prop pattern
+<ConnectButtonCustom render=move |ctx| {
+    view! {
+        <button on:click=move |_| ctx.open_connect_modal()>
+            "Connect"
+        </button>
+    }
+}/>
+
+// Or with the context functions directly
+let modal = connect_modal();
+view! {
+    <button on:click=move |_| modal.open()>
+        "Connect"
+    </button>
+}
+```
+
+### Modal Hooks → Context Functions
+
+| RainbowKit | NexumKit | Returns |
+|------------|----------|---------|
+| `useConnectModal()` | `connect_modal()` | `ModalControls { open, close, is_open }` |
+| `useAccountModal()` | `account_modal()` | `ModalControls { open, close, is_open }` |
+| `useChainModal()` | `chain_modal()` | `ModalControls { open, close, is_open }` |
+
+### Account/Chain Data
+
+| RainbowKit | NexumKit | Returns |
+|------------|----------|---------|
+| `useAccount()` | `account()` | `AccountContext` (full context with actions) |
+| `useAccount().address` | `address()` | `Signal<Option<Address>>` |
+| `useChainId()` | `chain_id()` | `Signal<Option<u64>>` |
+| `useBalance()` | `balance(address)` | `BalanceResult` |
 
 ---
 
@@ -732,10 +920,11 @@ view! {
 | **Reactivity** | Component re-renders | Fine-grained signal updates |
 | **Config** | `getDefaultConfig()` | `NexumKitConfig::builder()` |
 | **Chains** | wagmi chain definitions | Built-in `ChainConfig` |
-| **Connectors** | wagmi connectors | `WalletConnector` trait |
+| **Connectors** | wagmi connectors (Wallet) | `AccountConnector` trait |
+| **Data functions** | Hooks (`useX()`) | Context functions (`x()`) |
 | **Caching** | TanStack Query | Custom QueryCache |
 | **Persistence** | wagmi storage | Pluggable Storage trait |
-| **Bundle size** | ~200KB (gzip) | Target: <100KB (gzip) |
+| **Bundle size** | ~200KB (gzip) | Target: <100KB (WASM) |
 
 ---
 
@@ -743,7 +932,7 @@ view! {
 
 1. **Should we support SSR?**
    - Current: CSR only
-   - Consideration: SSR adds complexity, may not be needed for wallet UIs
+   - Consideration: SSR adds complexity, may not be needed for account UIs
 
 2. **Should chains be dynamic or static?**
    - Current: Defined at compile time
@@ -755,18 +944,20 @@ view! {
 
 4. **Should we support multiple simultaneous connections?**
    - Current: Single connection
-   - Consideration: Some advanced UIs show multiple wallets
+   - Consideration: Some advanced UIs show multiple accounts
 
 ---
 
 ## Conclusion
 
-This architecture provides a clean, Leptos-native approach to wallet state management that:
+This architecture provides a clean, Leptos-native approach to account state management that:
 
 1. **Simplifies setup** - Single provider, builder pattern config
-2. **Centralizes state** - One source of truth for all wallet data
+2. **Centralizes state** - One source of truth for all account data
 3. **Optimizes performance** - Fine-grained reactivity, smart caching
 4. **Maintains flexibility** - Extensible traits, pluggable storage
 5. **Improves DX** - Type-safe config, clear error handling
+6. **Uses idiomatic Rust** - No "hooks", extension traits for optional features
+7. **Preserves RainbowKit compatibility** - Same props where possible, Rust idioms where not
 
 The implementation follows Rust idioms while maintaining API familiarity for developers coming from RainbowKit/wagmi.
