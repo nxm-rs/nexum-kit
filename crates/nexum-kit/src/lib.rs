@@ -18,10 +18,11 @@
 
 // Module declarations
 pub mod components;
+pub mod config;
 pub mod provider;
 pub mod state;
 pub mod theme;
-pub mod wallets;
+pub mod account;
 pub mod hooks;
 pub mod utils;
 pub mod i18n;
@@ -43,7 +44,6 @@ pub use theme::{
 };
 
 pub use hooks::{
-    use_wallet,
     use_balance,
     use_ens_name,
     use_ens_address,
@@ -52,11 +52,13 @@ pub use hooks::{
 
 pub use state::{
     ModalState,
-    ConnectionState,
+    AccountState,
+    AccountProvider,
     ConnectionStatus,
     TransactionStore,
     TransactionStatus,
     Transaction,
+    account_state,
 };
 
 pub use i18n::{
@@ -66,8 +68,34 @@ pub use i18n::{
 
 pub use provider::{
     Eip1193Transport,
-    ChainConfig,
+    ChainConfig as Eip1193ChainConfig,
 };
 
 #[cfg(target_arch = "wasm32")]
 pub use provider::Eip1193Signer;
+
+// Config re-exports
+pub use config::{
+    NexumKitConfig,
+    NexumKitConfigBuilder,
+    ChainConfig,
+    ChainConfigBuilder,
+    Currency,
+    AppInfo,
+    ConnectorGroup,
+    Storage,
+    LocalStorage,
+    AccountError,
+    Chain,
+    NamedChain,
+    chains,
+};
+
+// Account connector re-exports
+pub use account::{
+    AccountConnector,
+    AccountConnectorExt,
+    ConnectorMetadata,
+    ConnectionMethod,
+    MetaMaskConnector,
+};
