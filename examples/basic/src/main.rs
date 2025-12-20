@@ -8,7 +8,7 @@ use nexum_kit::state::modal::use_modal_state;
 use nexum_kit::hooks::{use_ens_name, use_ens_avatar, use_ens_address};
 use nexum_kit::utils::{format_ens, emoji_avatar_for_address};
 use nexum_kit::theme::{LightTheme, DarkTheme, MidnightTheme, ThemeOptions, BorderRadius, FontStack, OverlayBlur};
-use std::collections::HashMap;
+use nexum_kit::config::chains;
 use alloy::signers::Signer;
 use alloy::dyn_abi::eip712::TypedData;
 use alloy::primitives::Address;
@@ -76,20 +76,16 @@ fn App() -> impl IntoView {
         set_theme_mode.set(theme_mode.get().next());
     });
 
-    // Configure RPC transports for each chain
-    let mut transports = HashMap::new();
-    // Ethereum Mainnet
-    transports.insert(1, "https://eth.llamarpc.com".to_string());
-    // Sepolia testnet
-    transports.insert(11155111, "https://ethereum-sepolia-rpc.publicnode.com".to_string());
-    // Polygon
-    transports.insert(137, "https://polygon.llamarpc.com".to_string());
-    // Arbitrum
-    transports.insert(42161, "https://arbitrum.llamarpc.com".to_string());
-    // Optimism
-    transports.insert(10, "https://optimism.llamarpc.com".to_string());
-    // Gnosis Chain
-    transports.insert(100, "https://rpc.gnosischain.com".to_string());
+    // Configure chains (using default public RPC URLs)
+    let config = NexumKitConfig::builder()
+        .app_name("NexumKit Demo")
+        .chain(chains::mainnet())
+        .chain(chains::sepolia())
+        .chain(chains::polygon())
+        .chain(chains::arbitrum())
+        .chain(chains::optimism())
+        .chain(chains::gnosis())
+        .build();
 
     // Create theme options with blur enabled
     let theme_options = ThemeOptions {
@@ -103,7 +99,7 @@ fn App() -> impl IntoView {
     view! {
         {move || match theme_mode.get() {
             ThemeMode::Light => view! {
-                <NexumKitProvider transports=transports.clone() theme=LightTheme theme_options=theme_options.clone()>
+                <NexumKitProvider config=config.clone() theme=LightTheme theme_options=theme_options.clone()>
                     <AppContent
                         theme_mode=theme_mode
                         bg_color=bg_color
@@ -114,7 +110,7 @@ fn App() -> impl IntoView {
                 </NexumKitProvider>
             }.into_any(),
             ThemeMode::Dark => view! {
-                <NexumKitProvider transports=transports.clone() theme=DarkTheme theme_options=theme_options.clone()>
+                <NexumKitProvider config=config.clone() theme=DarkTheme theme_options=theme_options.clone()>
                     <AppContent
                         theme_mode=theme_mode
                         bg_color=bg_color
@@ -125,7 +121,7 @@ fn App() -> impl IntoView {
                 </NexumKitProvider>
             }.into_any(),
             ThemeMode::Midnight => view! {
-                <NexumKitProvider transports=transports.clone() theme=MidnightTheme theme_options=theme_options.clone()>
+                <NexumKitProvider config=config.clone() theme=MidnightTheme theme_options=theme_options.clone()>
                     <AppContent
                         theme_mode=theme_mode
                         bg_color=bg_color
@@ -847,20 +843,19 @@ fn DemoSection(
     card_bg: Callback<(), &'static str>,
     text_color: Callback<(), &'static str>,
 ) -> impl IntoView {
-    let wallet = use_wallet();
+    let state = account_state();
     let modal_state = use_modal_state();
 
-    // ENS hooks - reactive to wallet address changes
-    let ens_name = use_ens_name(wallet.address);
-    let ens_avatar = use_ens_avatar(wallet.address);
+    // ENS hooks - reactive to account address changes
+    let ens_name = use_ens_name(Signal::derive(move || state.address.get()));
+    let ens_avatar = use_ens_avatar(Signal::derive(move || state.address.get()));
 
     // Debug: Log connection status
     Effect::new({
-        let wallet = wallet.clone();
         move |_| {
             log::info!("DemoSection - is_connected: {}, address: {:?}",
-                wallet.is_connected.get(),
-                wallet.address.get()
+                state.is_connected(),
+                state.address.get()
             );
         }
     });
@@ -881,7 +876,7 @@ fn DemoSection(
     // Handler: Personal Sign
     let handle_personal_sign = move |_| {
         // Read values before entering async context
-        let addr = wallet.address_untracked();
+        let addr = state.address.get_untracked();
 
         if addr.is_none() {
             set_signature_result.set(Some("No address connected".to_string()));
@@ -921,8 +916,8 @@ fn DemoSection(
     // Handler: EIP-712 Typed Data Sign
     let handle_typed_sign = move |_| {
         // Read values before entering async context
-        let addr = wallet.address_untracked();
-        let chain_id = wallet.chain_id_untracked().unwrap_or(1);
+        let addr = state.address.get_untracked();
+        let chain_id = state.chain_id.get_untracked().unwrap_or(1);
 
         if addr.is_none() {
             set_typed_signature_result.set(Some("No address connected".to_string()));
@@ -990,8 +985,8 @@ fn DemoSection(
     // Handler: Fetch My Balance
     let handle_fetch_my_balance = move |_| {
         // Read values before entering async context
-        let provider = wallet.provider_untracked();
-        let addr = wallet.address_untracked();
+        let provider = state.provider.get_untracked();
+        let addr = state.address.get_untracked();
 
         if provider.is_none() || addr.is_none() {
             set_balance_result.set(Some("Not connected".to_string()));
@@ -1021,7 +1016,7 @@ fn DemoSection(
     // Handler: Fetch Vitalik's Balance
     let handle_fetch_vitalik_balance = move |_| {
         // Read values before entering async context
-        let provider = wallet.provider_untracked();
+        let provider = state.provider.get_untracked();
 
         if provider.is_none() {
             set_vitalik_balance_result.set(Some("Not connected".to_string()));
@@ -1055,7 +1050,7 @@ fn DemoSection(
     // Handler: Fetch Block Number
     let handle_fetch_block_number = move |_| {
         // Read values before entering async context
-        let provider = wallet.provider_untracked();
+        let provider = state.provider.get_untracked();
 
         if provider.is_none() {
             set_block_number_result.set(Some("Not connected".to_string()));
@@ -1083,8 +1078,8 @@ fn DemoSection(
     // Handler: Send Transaction
     let handle_send_transaction = move |_| {
         // Read values before entering async context
-        let provider = wallet.provider_untracked();
-        let addr = wallet.address_untracked();
+        let provider = state.provider.get_untracked();
+        let addr = state.address.get_untracked();
 
         if provider.is_none() || addr.is_none() {
             set_send_tx_result.set(Some("Not connected".to_string()));
@@ -1170,7 +1165,7 @@ fn DemoSection(
     };
 
     view! {
-        <Show when=move || wallet.is_connected.get()>
+        <Show when=move || state.is_connected()>
             <div
                 class="rounded-2xl p-8 shadow-lg max-w-md w-full space-y-6 mt-6"
                 style=move || format!(
@@ -1192,7 +1187,7 @@ fn DemoSection(
                         // Avatar with emoji fallback
                         {move || {
                             let avatar_url = ens_avatar.get();
-                            let addr = wallet.address.get();
+                            let addr = state.address.get();
 
                             if let Some(url) = avatar_url {
                                 // Handle IPFS URLs by converting to gateway
@@ -1254,7 +1249,7 @@ fn DemoSection(
                                 class="text-sm font-mono opacity-70"
                                 style=move || format!("color: {};", text_color.run(()))
                             >
-                                {move || wallet.address.get().map(|addr| {
+                                {move || state.address.get().map(|addr| {
                                     let addr_str = format!("{:?}", addr);
                                     format!("{}...{}", &addr_str[..6], &addr_str[addr_str.len()-4..])
                                 }).unwrap_or_default()}
@@ -1265,7 +1260,7 @@ fn DemoSection(
                                 class="text-xs opacity-50"
                                 style=move || format!("color: {};", text_color.run(()))
                             >
-                                {move || wallet.chain_id.get().map(|id| format!("Chain ID: {}", id)).unwrap_or_default()}
+                                {move || state.chain_id.get().map(|id| format!("Chain ID: {}", id)).unwrap_or_default()}
                             </p>
                         </div>
                     </div>
@@ -1294,7 +1289,7 @@ fn DemoSection(
                             class="px-4 py-2 rounded-lg font-medium text-sm"
                             style="background: var(--nk-colors-accentColor); color: var(--nk-colors-accentColorForeground);"
                             on:click=handle_personal_sign
-                            disabled=move || wallet.is_connecting.get()
+                            disabled=move || state.is_connecting()
                         >
                             "Sign Message (personal_sign)"
                         </button>
@@ -1316,7 +1311,7 @@ fn DemoSection(
                             class="px-4 py-2 rounded-lg font-medium text-sm"
                             style="background: var(--nk-colors-accentColor); color: var(--nk-colors-accentColorForeground);"
                             on:click=handle_typed_sign
-                            disabled=move || wallet.is_connecting.get()
+                            disabled=move || state.is_connecting()
                         >
                             "Sign Typed Data (EIP-712)"
                         </button>
@@ -1348,7 +1343,7 @@ fn DemoSection(
                             class="px-4 py-2 rounded-lg font-medium text-sm"
                             style="background: var(--nk-colors-accentColor); color: var(--nk-colors-accentColorForeground);"
                             on:click=handle_fetch_my_balance
-                            disabled=move || wallet.is_connecting.get()
+                            disabled=move || state.is_connecting()
                         >
                             "Get My Balance"
                         </button>
@@ -1370,7 +1365,7 @@ fn DemoSection(
                             class="px-4 py-2 rounded-lg font-medium text-sm"
                             style="background: var(--nk-colors-accentColor); color: var(--nk-colors-accentColorForeground);"
                             on:click=handle_fetch_vitalik_balance
-                            disabled=move || wallet.is_connecting.get()
+                            disabled=move || state.is_connecting()
                         >
                             "Get vitalik.eth Balance"
                         </button>
@@ -1392,7 +1387,7 @@ fn DemoSection(
                             class="px-4 py-2 rounded-lg font-medium text-sm"
                             style="background: var(--nk-colors-accentColor); color: var(--nk-colors-accentColorForeground);"
                             on:click=handle_fetch_block_number
-                            disabled=move || wallet.is_connecting.get()
+                            disabled=move || state.is_connecting()
                         >
                             "Get Current Block Number"
                         </button>
@@ -1414,7 +1409,7 @@ fn DemoSection(
                             class="px-4 py-2 rounded-lg font-medium text-sm"
                             style="background: var(--nk-colors-accentColor); color: var(--nk-colors-accentColorForeground);"
                             on:click=handle_send_transaction
-                            disabled=move || wallet.is_connecting.get()
+                            disabled=move || state.is_connecting()
                         >
                             "Send 0.00001 xDAI on Gnosis Chain"
                         </button>
