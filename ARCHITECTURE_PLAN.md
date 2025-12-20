@@ -1,8 +1,8 @@
 # NexumKit Architecture Plan: State Management & Provider Design
 
-**Version:** 2.0
-**Date:** 2025-12-19
-**Status:** Design Phase
+**Version:** 2.1
+**Date:** 2025-12-20
+**Status:** Implementation In Progress
 
 ---
 
@@ -714,88 +714,121 @@ connect_modal()
 
 ## Implementation Plan
 
+### Progress Summary
+
+| Phase | Description | Status | Completed |
+|-------|-------------|--------|-----------|
+| Phase 1 | Core Refactoring | 🟡 In Progress | 9/11 |
+| Phase 2 | Connector Improvements | ✅ Complete | 9/9 |
+| Phase 3 | Context Function Refinement | 🟡 In Progress | 5/10 |
+| Phase 4 | UI Integration | 🟡 In Progress | 4/9 |
+| Phase 5 | Documentation & Examples | 🔴 Not Started | 3/6 |
+
+**Overall: 30/45 tasks complete (~67%)**
+
+### Recent Commits (refactor/account-state-architecture branch)
+
+Key changes implemented:
+- `refactor(state): use AccountConnector for generic connector support` - AccountState now uses generic `AccountConnector` trait
+- `feat(account): add ConnectorEvents trait for generic event handling` - Extracted event handling to dyn-compatible trait
+- `refactor(account): extract InjectedProvider trait from Eip1193Connector` - Cleaner separation of concerns
+- `refactor(account): rename ConnectorId to ConnectorInfo` - Better naming for connector metadata
+- `refactor(account): change chain_id to chain returning Chain type` - Uses alloy `Chain` type instead of raw u64
+
+**Auto-reconnect feature (2025-12-20):**
+- `AccountState.connect/reconnect/disconnect` now accept optional `Storage` to persist connector ID
+- `NexumKitProvider` attempts silent reconnection on mount if `auto_reconnect` is enabled
+- Connector ID stored in `localStorage` key `nk.lastConnector`
+- Example updated to include `MetaMaskConnector` in config for auto-reconnect support
+
+---
+
 ### Phase 1: Core Refactoring (Priority: High)
 
 1. **Create NexumKitConfig struct**
-   - Builder pattern
-   - Pre-defined chain helpers
-   - Validation
+   - [x] Builder pattern (`NexumKitConfigBuilder`)
+   - [x] Pre-defined chain helpers (`config::chains::*`)
+   - [x] Validation
 
 2. **Refactor to AccountState**
-   - Rename from WalletState
-   - Add error signal
-   - Add reconnecting status
-   - Centralize provider creation
+   - [x] Rename from WalletState → `AccountState`
+   - [x] Add error signal (`error: RwSignal<Option<AccountError>>`)
+   - [x] Add reconnecting status (`ConnectionStatus::Reconnecting`)
+   - [x] Centralize provider creation (in `finalize_connection`)
 
 3. **Implement QueryCache**
-   - Balance caching
-   - ENS caching
-   - Stale-while-revalidate pattern
+   - [ ] Balance caching
+   - [ ] ENS caching
+   - [ ] Stale-while-revalidate pattern
 
 4. **Add auto-reconnect**
-   - Store last connector ID
-   - Silent reconnection on mount
+   - [x] Store last connector ID in localStorage
+   - [x] Silent reconnection on mount
 
 ### Phase 2: Connector Improvements (Priority: High)
 
 1. **Create AccountConnector trait**
-   - Core trait with minimal methods
-   - AccountConnectorExt for chain operations
-   - AccountConnectorEvents for subscriptions
+   - [x] Core trait with minimal methods (`AccountConnector` = `ConnectorMetadata + ConnectionLifecycle + ConnectorEvents`)
+   - [x] Extension traits for chain operations (`Eip3326SwitchChain`, `Eip3085AddChain`, `SwitchOrAddChain`)
+   - [x] Events trait for subscriptions (`ConnectorEvents`)
 
 2. **Implement for MetaMask/Injected**
-   - EIP-1193 integration
-   - EIP-6963 multi-provider support
+   - [x] EIP-1193 integration (`Eip1193Connector` trait, `InjectedProvider` trait)
+   - [x] MetaMask connector (`MetaMaskConnector`)
+   - [x] EIP-6963 multi-provider discovery (`setup_eip6963_discovery`)
 
 3. **Improve error handling**
-   - Create AccountError enum
-   - Map JS errors to Rust errors
-   - Add user-friendly messages
+   - [x] Create `AccountError` enum
+   - [x] Map JS errors to Rust errors
+   - [x] Add user-friendly messages (`user_message()`)
 
 ### Phase 3: Context Function Refinement (Priority: Medium)
 
 1. **Refactor account()**
-   - Return AccountContext with actions
-   - Remove duplicate state derivation
+   - [x] `account_state()` context function
+   - [ ] Return `AccountContext` with actions (currently returns `AccountState` directly)
+   - [ ] Remove duplicate state derivation
 
 2. **Fix balance()**
-   - Use central provider
-   - Add caching via QueryCache
-   - React to chain changes
+   - [ ] Use central provider from `AccountState`
+   - [ ] Add caching via QueryCache
+   - [ ] React to chain changes
 
 3. **Add new context functions**
-   - `chain_id()`
-   - `address()`
-   - `ens_name()`
-   - `ens_avatar()`
+   - [x] `chain()` - returns `Signal<Option<Chain>>` (was `chain_id`, now returns full `Chain`)
+   - [x] `address()` - accessible via `account_state().address`
+   - [x] `ens_name()` - `use_ens_name` hook exists
+   - [x] `ens_avatar()` - `use_ens_avatar` hook exists
+   - [ ] Rename hooks to idiomatic Rust (no `use_` prefix)
 
 ### Phase 4: UI Integration (Priority: Medium)
 
 1. **Update ConnectModal**
-   - Use connector groups
-   - Show installed status
-   - Handle errors gracefully
+   - [ ] Use connector groups from config
+   - [ ] Show installed status
+   - [ ] Handle errors gracefully
 
 2. **Update ConnectButton**
-   - Maintain RainbowKit prop compatibility
-   - Show error states
-   - Loading states
-   - Proper chain/balance display
+   - [x] RainbowKit prop compatibility (`AccountStatus`, `ChainStatus`, `ShowBalance`)
+   - [ ] Show error states
+   - [x] Loading states
+   - [x] Proper chain/balance display
 
 3. **Add ChainModal improvements**
-   - Dynamic chain list from config
-   - Add chain capability via AccountConnectorExt
+   - [ ] Dynamic chain list from config
+   - [ ] Add chain capability via EIP-3085
 
 ### Phase 5: Documentation & Examples (Priority: Low)
 
 1. **Update example app**
-   - Show recommended setup
-   - Demonstrate all features
+   - [x] Show recommended setup (uses `NexumKitConfig`)
+   - [x] ConnectButton permutations showcase
+   - [ ] Demonstrate all features
 
 2. **Add documentation**
-   - API docs
-   - Architecture guide
-   - Migration guide from v1
+   - [ ] API docs
+   - [x] Architecture guide (this document)
+   - [ ] Migration guide from v1
 
 ---
 
