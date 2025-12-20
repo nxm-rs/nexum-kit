@@ -55,10 +55,10 @@ pub fn ConnectModal(
         }
         discovery_setup.set_value(true);
 
-        log::info!("Setting up EIP-6963 wallet discovery");
+        tracing::info!(target: "nexum_kit::modal", "setting up EIP-6963 wallet discovery");
 
         setup_eip6963_discovery(move |provider| {
-            log::info!("EIP-6963: Discovered wallet: {}", provider.info.name);
+            tracing::info!(target: "nexum_kit::modal", name = %provider.info.name, "discovered wallet");
             discovered_wallets.update(|wallets| {
                 if !wallets.iter().any(|w| w.uuid == provider.info.uuid) {
                     wallets.push(provider.info);
@@ -140,18 +140,18 @@ pub fn ConnectModal(
                                             let connector = Arc::new(MetaMaskConnector::new());
                                             let storage = cfg.storage.clone();
                                             spawn_local(async move {
-                                                log::info!("Attempting to connect to {} via EIP-6963...", wallet_name);
+                                                tracing::info!(target: "nexum_kit::modal", %wallet_name, "connecting via EIP-6963");
                                                 let rpc_url_fn = {
                                                     let cfg = cfg.clone();
                                                     move |chain: alloy_chains::Chain| cfg.rpc_url(chain.id()).map(|s| s.to_string())
                                                 };
                                                 match state.connect(connector, rpc_url_fn, Some(storage.as_ref())).await {
                                                     Ok(_) => {
-                                                        log::info!("Successfully connected to {}!", wallet_name);
+                                                        tracing::info!(target: "nexum_kit::modal", %wallet_name, "connected successfully");
                                                         modal_state.close();
                                                     }
                                                     Err(e) => {
-                                                        log::error!("Failed to connect: {:?}", e);
+                                                        tracing::error!(target: "nexum_kit::modal", error = ?e, "connection failed");
                                                     }
                                                 }
                                             });

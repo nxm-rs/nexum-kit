@@ -84,7 +84,7 @@ impl I18n {
             .and_then(|t| t.get(key))
             .map(|s| s.to_string())
             .unwrap_or_else(|| {
-                log::warn!("Missing translation for key: {} in locale: {:?}", key, locale);
+                tracing::warn!(target: "nexum_kit::i18n", %key, ?locale, "missing translation");
                 key.to_string()
             })
     }

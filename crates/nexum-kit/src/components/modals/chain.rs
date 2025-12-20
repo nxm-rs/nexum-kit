@@ -422,16 +422,16 @@ pub fn ChainModal() -> impl IntoView {
 
                                             match transport.request::<_, ()>("wallet_switchEthereumChain", switch_params).await {
                                                 Ok(_) => {
-                                                    log::info!("Successfully switched to chain {}", chain_id);
+                                                    tracing::info!(target: "nexum_kit::modal", chain_id, "chain switched");
                                                 }
                                                 Err(e) => {
                                                     // Just log error, don't show to user (matches RainbowKit)
-                                                    log::debug!("Chain switch cancelled or failed: {} (code: {})", e, e.code());
+                                                    tracing::debug!(target: "nexum_kit::modal", chain_id, code = e.code(), error = %e, "chain switch cancelled or failed");
                                                 }
                                             }
                                         }
                                         Err(e) => {
-                                            log::error!("Failed to get ethereum provider: {:?}", e);
+                                            tracing::error!(target: "nexum_kit::modal", error = ?e, "failed to get ethereum provider");
                                         }
                                     }
 

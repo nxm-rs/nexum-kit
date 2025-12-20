@@ -80,35 +80,35 @@ pub fn NexumKitProvider<T: Theme + Clone + 'static>(
 
         let cfg = config_stored.get_value();
         if !cfg.auto_reconnect {
-            log::debug!("Auto-reconnect: disabled in config");
+            tracing::debug!(target: "nexum_kit::provider", "auto-reconnect disabled");
             return;
         }
 
         // Don't reconnect if already connected
         if account_state.is_connected() {
-            log::debug!("Auto-reconnect: already connected");
+            tracing::debug!(target: "nexum_kit::provider", "already connected");
             return;
         }
 
         // Check for stored connector
         let last_connector_id = cfg.storage.get(storage_keys::LAST_CONNECTOR);
         let Some(connector_id) = last_connector_id else {
-            log::debug!("Auto-reconnect: no stored connector");
+            tracing::debug!(target: "nexum_kit::provider", "no stored connector");
             return;
         };
 
-        log::info!("Auto-reconnect: found stored connector '{}'", connector_id);
+        tracing::info!(target: "nexum_kit::provider", %connector_id, "found stored connector");
 
         // Find the connector in config
         let Some(connector) = cfg.find_connector(&connector_id) else {
-            log::warn!("Auto-reconnect: connector '{}' not found in config", connector_id);
+            tracing::warn!(target: "nexum_kit::provider", %connector_id, "connector not found in config");
             cfg.storage.remove(storage_keys::LAST_CONNECTOR);
             return;
         };
 
         // Check if connector is installed
         if !connector.is_installed() {
-            log::debug!("Auto-reconnect: connector '{}' not installed", connector_id);
+            tracing::debug!(target: "nexum_kit::provider", %connector_id, "connector not installed");
             return;
         }
 
@@ -122,10 +122,10 @@ pub fn NexumKitProvider<T: Theme + Clone + 'static>(
 
             match account_state.reconnect_dyn(connector, rpc_url_fn, Some(storage.as_ref())).await {
                 Ok(()) => {
-                    log::info!("Auto-reconnect: successfully reconnected");
+                    tracing::info!(target: "nexum_kit::provider", "auto-reconnect successful");
                 }
                 Err(e) => {
-                    log::debug!("Auto-reconnect: failed - {:?}", e);
+                    tracing::debug!(target: "nexum_kit::provider", error = ?e, "auto-reconnect failed");
                     // Storage is already cleared in reconnect() on failure
                 }
             }

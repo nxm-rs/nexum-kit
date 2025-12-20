@@ -177,18 +177,18 @@ pub trait Eip1193Events: InjectedProvider {
             Ok(f) => match f.dyn_into::<js_sys::Function>() {
                 Ok(f) => f,
                 Err(_) => {
-                    log::warn!("Provider 'on' is not a function");
+                    tracing::warn!(target: "nexum_kit::connector", "provider 'on' is not a function");
                     return;
                 }
             },
             Err(_) => {
-                log::warn!("Provider does not have 'on' method");
+                tracing::warn!(target: "nexum_kit::connector", "provider does not have 'on' method");
                 return;
             }
         };
 
         if let Err(e) = on_fn.call2(provider, &event.into(), closure.as_ref().unchecked_ref()) {
-            log::warn!("Failed to register {} listener: {:?}", event, e);
+            tracing::warn!(target: "nexum_kit::connector", %event, error = ?e, "failed to register listener");
             return;
         }
 

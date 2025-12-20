@@ -122,7 +122,7 @@ pub fn ConnectButton(
                             set_balance_display.set(Some(format!("{:.4} {}", eth_balance, symbol)));
                         }
                         Err(e) => {
-                            log::error!("Failed to fetch balance: {:?}", e);
+                            tracing::error!(target: "nexum_kit::connect_button", error = ?e, "failed to fetch balance");
                             set_balance_display.set(None);
                         }
                     }
@@ -137,17 +137,17 @@ pub fn ConnectButton(
     let label_clone = label.clone();
 
     let handle_connect_click = move |_| {
-        log::debug!("Opening connect modal");
+        tracing::debug!(target: "nexum_kit::connect_button", "opening connect modal");
         modal_state.open_connect();
     };
 
     let handle_account_click = move |_| {
-        log::debug!("Opening account modal");
+        tracing::debug!(target: "nexum_kit::connect_button", "opening account modal");
         modal_state.open_account();
     };
 
     let handle_chain_click = move |_| {
-        log::debug!("Opening chain modal");
+        tracing::debug!(target: "nexum_kit::connect_button", "opening chain modal");
         modal_state.open_chain();
     };
 

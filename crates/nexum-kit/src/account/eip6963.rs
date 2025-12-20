@@ -38,22 +38,22 @@ where
     let window = match web_sys::window() {
         Some(w) => w,
         None => {
-            log::warn!("No window object available for EIP-6963 discovery");
+            tracing::warn!(target: "nexum_kit::eip6963", "no window object available");
             return;
         }
     };
 
     // Create event listener
     let closure = Closure::wrap(Box::new(move |event: Event| {
-        log::debug!("EIP-6963: Received event");
+        tracing::debug!(target: "nexum_kit::eip6963", "received event");
 
         if let Ok(custom_event) = event.dyn_into::<CustomEvent>() {
             let detail = custom_event.detail();
-            log::debug!("EIP-6963: Got event detail: {:?}", detail);
+            tracing::trace!(target: "nexum_kit::eip6963", "got event detail");
 
             // Parse provider info from detail.info
             if let Ok(info_obj) = Reflect::get(&detail, &JsValue::from_str("info")) {
-                log::debug!("EIP-6963: Got info object");
+                tracing::trace!(target: "nexum_kit::eip6963", "got info object");
 
                 // Extract fields manually
                 let uuid = Reflect::get(&info_obj, &JsValue::from_str("uuid"))
@@ -90,13 +90,13 @@ where
                         provider: provider_obj,
                     };
 
-                    log::info!("EIP-6963: Discovered {}", name);
+                    tracing::info!(target: "nexum_kit::eip6963", %name, "discovered provider");
                     on_provider_discovered(provider);
                 } else {
-                    log::warn!("EIP-6963: No provider object in detail");
+                    tracing::warn!(target: "nexum_kit::eip6963", "no provider object in detail");
                 }
             } else {
-                log::warn!("EIP-6963: No info object in detail");
+                tracing::warn!(target: "nexum_kit::eip6963", "no info object in detail");
             }
         }
     }) as Box<dyn FnMut(_)>);
@@ -106,22 +106,22 @@ where
         "eip6963:announceProvider",
         closure.as_ref().unchecked_ref(),
     ) {
-        log::error!("Failed to add EIP-6963 event listener: {:?}", e);
+        tracing::error!(target: "nexum_kit::eip6963", error = ?e, "failed to add event listener");
         return;
     }
 
     // Keep closure alive
     closure.forget();
 
-    log::info!("EIP-6963: Event listener registered");
+    tracing::info!(target: "nexum_kit::eip6963", "event listener registered");
 
     // Request providers - dispatch the request event
     let request_event = CustomEvent::new("eip6963:requestProvider")
         .expect("Failed to create eip6963:requestProvider event");
 
     if let Err(e) = window.dispatch_event(&request_event) {
-        log::error!("Failed to dispatch EIP-6963 request: {:?}", e);
+        tracing::error!(target: "nexum_kit::eip6963", error = ?e, "failed to dispatch request");
     } else {
-        log::info!("EIP-6963: Dispatched requestProvider event");
+        tracing::info!(target: "nexum_kit::eip6963", "dispatched requestProvider event");
     }
 }

@@ -21,7 +21,7 @@ pub fn AccountModal() -> impl IntoView {
             let cfg = config.get_value();
             let storage = cfg.storage.clone();
             spawn_local(async move {
-                log::info!("Disconnecting...");
+                tracing::info!(target: "nexum_kit::modal", "disconnecting");
                 let _ = state.disconnect(Some(storage.as_ref())).await;
                 modal_state.close();
             });
