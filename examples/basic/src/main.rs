@@ -917,7 +917,7 @@ fn DemoSection(
     let handle_typed_sign = move |_| {
         // Read values before entering async context
         let addr = state.address.get_untracked();
-        let chain_id = state.chain_id.get_untracked().unwrap_or(1);
+        let chain_id = state.chain.get_untracked().map(|c| c.id()).unwrap_or(1);
 
         if addr.is_none() {
             set_typed_signature_result.set(Some("No address connected".to_string()));
@@ -1260,7 +1260,7 @@ fn DemoSection(
                                 class="text-xs opacity-50"
                                 style=move || format!("color: {};", text_color.run(()))
                             >
-                                {move || state.chain_id.get().map(|id| format!("Chain ID: {}", id)).unwrap_or_default()}
+                                {move || state.chain.get().map(|c| format!("Chain: {:?}", c)).unwrap_or_default()}
                             </p>
                         </div>
                     </div>

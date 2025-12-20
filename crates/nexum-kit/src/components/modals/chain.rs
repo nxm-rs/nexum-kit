@@ -313,8 +313,8 @@ pub fn ChainModal() -> impl IntoView {
 
     // Check if current chain is supported (in our configured chains)
     let is_chain_supported = move || {
-        match state.chain_id.get() {
-            Some(current_id) => available_chains.get_value().contains(&current_id),
+        match state.chain.get() {
+            Some(current) => available_chains.get_value().contains(&current.id()),
             None => true, // No chain = not connected, so not "unsupported"
         }
     };
@@ -385,9 +385,9 @@ pub fn ChainModal() -> impl IntoView {
                         let chain_icon = chain_info.icon_url;
                         let chain_color = chain_info.color;
                         let _is_test = is_testnet(chain_id);
-                        let current_chain_id = state.chain_id;
+                        let current_chain = state.chain;
 
-                        let is_current = move || current_chain_id.get() == Some(chain_id);
+                        let is_current = move || current_chain.get().map(|c| c.id()) == Some(chain_id);
                         let is_pending = move || pending_chain_id.get() == Some(chain_id);
 
                         let handle_click = {

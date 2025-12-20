@@ -103,17 +103,16 @@ pub fn ConnectButton(
     // Balance state - fetched reactively when address/provider/chain changes
     let (balance_display, set_balance_display) = signal(None::<String>);
 
-    // Fetch balance when connected - reacts to address AND chain_id changes
+    // Fetch balance when connected - reacts to address AND chain changes
     Effect::new({
         move |_| {
             let provider = state.provider.get_untracked();
             let addr = state.address.get();
-            let chain_id = state.chain_id.get(); // Subscribe to chain changes
+            let chain = state.chain.get();
 
             if let (Some(provider), Some(addr)) = (provider, addr) {
-                // Get the native token symbol for this chain
-                let symbol = chain_id
-                    .map(|id| get_chain_info(id).symbol)
+                let symbol = chain
+                    .map(|c| get_chain_info(c.id()).symbol)
                     .unwrap_or("ETH");
 
                 spawn_local(async move {
@@ -258,8 +257,8 @@ pub fn ConnectButton(
                 >
                     // Chain icon (24px)
                     {move || {
-                        let chain_info = state.chain_id.get()
-                            .map(get_chain_info)
+                        let chain_info = state.chain.get()
+                            .map(|c| get_chain_info(c.id()))
                             .unwrap_or_else(|| get_chain_info(1));
 
                         match chain_info.icon_url {
@@ -298,8 +297,8 @@ pub fn ConnectButton(
                     // Chain name
                     <span style=format!("display: {};", chain_name_display)>
                         {move || {
-                            state.chain_id.get()
-                                .map(|id| get_chain_info(id).name)
+                            state.chain.get()
+                                .map(|c| get_chain_info(c.id()).name)
                                 .unwrap_or("Unknown")
                         }}
                     </span>

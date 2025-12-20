@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use alloy::primitives::Address;
 use alloy::providers::ProviderBuilder;
+use alloy_chains::Chain;
 use leptos::prelude::*;
 
 use crate::account::AccountConnector;
@@ -42,8 +43,8 @@ pub struct AccountState {
     pub status: RwSignal<ConnectionStatus>,
     /// Connected account address
     pub address: RwSignal<Option<Address>>,
-    /// Current chain ID
-    pub chain_id: RwSignal<Option<u64>>,
+    /// Current chain
+    pub chain: RwSignal<Option<Chain>>,
     /// ID of the connected connector
     pub connector_id: RwSignal<Option<&'static str>>,
     /// Active connector instance
@@ -66,7 +67,7 @@ impl AccountState {
         Self {
             status: RwSignal::new(ConnectionStatus::Disconnected),
             address: RwSignal::new(None),
-            chain_id: RwSignal::new(None),
+            chain: RwSignal::new(None),
             connector_id: RwSignal::new(None),
             connector: RwSignal::new(None),
             provider: RwSignal::new(None),
@@ -94,12 +95,10 @@ impl AccountState {
         matches!(self.status.get(), ConnectionStatus::Reconnecting)
     }
 
-    /// Connect to an account via a connector
-    ///
-    /// The `rpc_url_fn` is used to look up RPC URLs for chain IDs.
+    /// Connect to an account via a connector.
     pub async fn connect<F>(&self, connector: Arc<dyn AccountConnector>, rpc_url_fn: F) -> Result<(), AccountError>
     where
-        F: Fn(u64) -> Option<String>,
+        F: Fn(Chain) -> Option<String>,
     {
         // Prevent duplicate connection attempts
         if self.status.get_untracked() == ConnectionStatus::Connecting {
@@ -131,10 +130,10 @@ impl AccountState {
         }
     }
 
-    /// Attempt silent reconnection (for auto-reconnect)
+    /// Attempt silent reconnection (for auto-reconnect).
     pub async fn reconnect<F>(&self, connector: Arc<dyn AccountConnector>, rpc_url_fn: F) -> Result<(), AccountError>
     where
-        F: Fn(u64) -> Option<String>,
+        F: Fn(Chain) -> Option<String>,
     {
         log::info!("Attempting silent reconnection to: {}", connector.metadata().name);
         self.status.set(ConnectionStatus::Reconnecting);
@@ -153,7 +152,6 @@ impl AccountState {
         }
     }
 
-    /// Finalize connection after successful connect/reconnect
     async fn finalize_connection<F>(
         &self,
         connector: Arc<dyn AccountConnector>,
@@ -161,18 +159,16 @@ impl AccountState {
         rpc_url_fn: &F,
     ) -> Result<(), AccountError>
     where
-        F: Fn(u64) -> Option<String>,
+        F: Fn(Chain) -> Option<String>,
     {
         log::info!("Successfully connected: {:?}", address);
 
-        // Get current chain ID from wallet
-        let chain_id = connector.chain_id().await?;
+        let chain = connector.chain().await?;
 
-        // Get RPC URL for this chain
-        let rpc_url = rpc_url_fn(chain_id)
-            .ok_or_else(|| AccountError::NoRpcConfigured { chain_id })?;
+        let rpc_url = rpc_url_fn(chain)
+            .ok_or_else(|| AccountError::NoRpcConfigured { chain_id: chain.id() })?;
 
-        log::info!("Using RPC URL: {} for chain {}", rpc_url, chain_id);
+        log::info!("Using RPC URL: {} for chain {:?}", rpc_url, chain);
 
         // Create provider with WalletLayer + HTTP transport
         let wallet_layer = connector.wallet_layer();
@@ -185,9 +181,8 @@ impl AccountState {
         // Wrap in Arc for Leptos signals
         let provider: AccountProvider = Arc::new(provider);
 
-        // Update all state
         self.address.set(Some(address));
-        self.chain_id.set(Some(chain_id));
+        self.chain.set(Some(chain));
         self.connector_id.set(Some(connector.metadata().id));
         self.connector.set(Some(connector));
         self.provider.set(Some(provider));
@@ -209,9 +204,8 @@ impl AccountState {
             let _ = connector.disconnect().await;
         }
 
-        // Clear all state
         self.address.set(None);
-        self.chain_id.set(None);
+        self.chain.set(None);
         self.connector_id.set(None);
         self.connector.set(None);
         self.provider.set(None);

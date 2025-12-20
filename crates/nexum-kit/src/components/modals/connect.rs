@@ -140,7 +140,7 @@ pub fn ConnectModal(
                                             let connector = Arc::new(MetaMaskConnector::new());
                                             spawn_local(async move {
                                                 log::info!("Attempting to connect to {} via EIP-6963...", wallet_name);
-                                                let rpc_url_fn = |chain_id: u64| cfg.rpc_url(chain_id).map(|s| s.to_string());
+                                                let rpc_url_fn = |chain: alloy_chains::Chain| cfg.rpc_url(chain.id()).map(|s| s.to_string());
                                                 match state.connect(connector, rpc_url_fn).await {
                                                     Ok(_) => {
                                                         log::info!("Successfully connected to {}!", wallet_name);
