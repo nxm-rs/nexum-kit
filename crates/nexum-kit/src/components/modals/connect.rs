@@ -2,10 +2,12 @@ use leptos::prelude::*;
 use leptos::callback::{UnsyncCallback, Callback};
 use crate::components::primitives::{Dialog, Text, BoxFontWeight};
 use crate::state::modal::{use_modal_state, ModalType};
-use crate::state::connection::use_connection_state;
-use crate::wallets::connectors::MetaMaskConnector;
-use crate::wallets::eip6963::{setup_eip6963_discovery, EIP6963ProviderInfo};
+use crate::state::account::account_state;
+use crate::config::NexumKitConfig;
+use crate::account::connectors::MetaMaskConnector;
+use crate::account::eip6963::{setup_eip6963_discovery, EIP6963ProviderInfo};
 use wasm_bindgen_futures::spawn_local;
+use std::sync::Arc;
 
 /// Props for the ConnectModal footer
 #[derive(Clone)]
@@ -34,7 +36,9 @@ pub fn ConnectModal(
     #[prop(optional)] footer: Option<ConnectModalFooter>,
 ) -> impl IntoView {
     let modal_state = use_modal_state();
-    let connection_state = use_connection_state();
+    let state = account_state();
+    // Store config in a StoredValue (which is Copy) so it can be used in closures
+    let config = StoredValue::new(expect_context::<NexumKitConfig>());
 
     let is_open = modal_state.is_open(ModalType::Connect);
     let on_close = UnsyncCallback::new(move |_| modal_state.close());
@@ -121,7 +125,7 @@ pub fn ConnectModal(
                             each=move || discovered_wallets.get()
                             key=|wallet| wallet.uuid.clone()
                             children={
-                                let connection_state = connection_state.clone();
+                                let state = state.clone();
                                 let modal_state = modal_state.clone();
                                 move |wallet_info: EIP6963ProviderInfo| {
                                     let wallet_name = wallet_info.name.clone();
@@ -130,16 +134,14 @@ pub fn ConnectModal(
 
                                     let handle_click = {
                                         let wallet_name = wallet_name.clone();
-                                        let connection_state = connection_state.clone();
-                                        let modal_state = modal_state.clone();
                                         Callback::new(move |_| {
                                             let wallet_name = wallet_name.clone();
-                                            let connection_state = connection_state.clone();
-                                            let modal_state = modal_state.clone();
-                                            let connector = MetaMaskConnector::new();
+                                            let cfg = config.get_value();
+                                            let connector = Arc::new(MetaMaskConnector::new());
                                             spawn_local(async move {
                                                 log::info!("Attempting to connect to {} via EIP-6963...", wallet_name);
-                                                match connection_state.connect(&connector).await {
+                                                let rpc_url_fn = |chain_id: u64| cfg.rpc_url(chain_id).map(|s| s.to_string());
+                                                match state.connect(connector, rpc_url_fn).await {
                                                     Ok(_) => {
                                                         log::info!("Successfully connected to {}!", wallet_name);
                                                         modal_state.close();
@@ -151,8 +153,6 @@ pub fn ConnectModal(
                                             });
                                         })
                                     };
-
-                                    let connection_state_for_disabled = connection_state.clone();
 
                                     view! {
                                         <button
@@ -174,7 +174,7 @@ pub fn ConnectModal(
                                                 text-align: left;
                                                 cursor: pointer;
                                             "
-                                            disabled=move || connection_state_for_disabled.is_connecting()
+                                            disabled=move || state.is_connecting()
                                             on:click=move |ev| handle_click.run(ev)
                                         >
                                             <div style="

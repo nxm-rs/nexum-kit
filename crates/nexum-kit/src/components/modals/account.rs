@@ -2,29 +2,23 @@ use leptos::prelude::*;
 use leptos::callback::{UnsyncCallback, Callback};
 use crate::components::primitives::{Dialog, Text, BoxFontWeight};
 use crate::state::modal::{use_modal_state, ModalType};
-use crate::state::connection::use_connection_state;
-use crate::hooks::use_wallet;
+use crate::state::account::account_state;
 use crate::utils::format::format_address;
 use wasm_bindgen_futures::spawn_local;
 
 #[component]
 pub fn AccountModal() -> impl IntoView {
     let modal_state = use_modal_state();
-    let connection_state = use_connection_state();
-    let wallet = use_wallet();
+    let state = account_state();
 
     let is_open = modal_state.is_open(ModalType::Account);
     let on_close = UnsyncCallback::new(move |_| modal_state.close());
 
     let handle_disconnect = {
-        let connection_state = connection_state.clone();
-        let modal_state = modal_state.clone();
         Callback::new(move |_| {
-            let connection_state = connection_state.clone();
-            let modal_state = modal_state.clone();
             spawn_local(async move {
-                log::info!("Disconnecting wallet...");
-                let _ = connection_state.disconnect().await;
+                log::info!("Disconnecting...");
+                let _ = state.disconnect().await;
                 modal_state.close();
             });
         })
@@ -32,7 +26,7 @@ pub fn AccountModal() -> impl IntoView {
 
     view! {
         <Dialog open=is_open on_close=on_close>
-            <Show when=move || wallet.is_connected.get()>
+            <Show when=move || state.is_connected()>
                 <Text
                     as_element="h2"
                     size="24px"
@@ -65,7 +59,7 @@ pub fn AccountModal() -> impl IntoView {
                         color="modalText"
                         additional_style="font-family: monospace;"
                     >
-                        {move || wallet.address.get().map(|a| format_address(&a)).unwrap_or_default()}
+                        {move || state.address.get().map(|a| format_address(&a)).unwrap_or_default()}
                     </Text>
                 </div>
 

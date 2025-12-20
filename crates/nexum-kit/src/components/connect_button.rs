@@ -1,12 +1,9 @@
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use crate::state::modal::use_modal_state;
-use crate::hooks::use_wallet;
+use crate::state::account::account_state;
 use crate::utils::format::format_address;
 use crate::utils::chains::get_chain_info;
-
-#[cfg(target_arch = "wasm32")]
-use alloy::providers::Provider;
 
 /// Account display status options
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -101,18 +98,17 @@ pub fn ConnectButton(
     show_balance: ResponsiveValue<bool>,
 ) -> impl IntoView {
     let modal_state = use_modal_state();
-    let wallet = use_wallet();
+    let state = account_state();
 
     // Balance state - fetched reactively when address/provider/chain changes
     let (balance_display, set_balance_display) = signal(None::<String>);
 
     // Fetch balance when connected - reacts to address AND chain_id changes
     Effect::new({
-        let wallet = wallet.clone();
         move |_| {
-            let provider = wallet.provider_untracked();
-            let addr = wallet.address.get();
-            let chain_id = wallet.chain_id.get(); // Subscribe to chain changes
+            let provider = state.provider.get_untracked();
+            let addr = state.address.get();
+            let chain_id = state.chain_id.get(); // Subscribe to chain changes
 
             if let (Some(provider), Some(addr)) = (provider, addr) {
                 // Get the native token symbol for this chain
@@ -194,7 +190,7 @@ pub fn ConnectButton(
         <style>{global_css}</style>
 
         <Show
-            when=move || wallet.is_connected.get()
+            when=move || state.is_connected()
             fallback=move || {
                 let label = label_clone.clone();
                 // Disconnected state - accent button matching RainbowKit
@@ -203,7 +199,7 @@ pub fn ConnectButton(
                         class="nk-connect-btn"
                         on:click=handle_connect_click
                         data-nk=""
-                        disabled=move || wallet.is_connecting.get()
+                        disabled=move || state.is_connecting()
                         style=move || {
                             let base = "
                                 background: var(--nk-colors-accentColor);
@@ -217,7 +213,7 @@ pub fn ConnectButton(
                                 border: none;
                                 cursor: pointer;
                             ";
-                            if wallet.is_connecting.get() {
+                            if state.is_connecting() {
                                 format!("{} opacity: 0.6; cursor: wait;", base)
                             } else {
                                 base.to_string()
@@ -225,7 +221,7 @@ pub fn ConnectButton(
                         }
                     >
                         {move || {
-                            if wallet.is_connecting.get() {
+                            if state.is_connecting() {
                                 "Connecting...".to_string()
                             } else {
                                 label.clone()
@@ -262,7 +258,7 @@ pub fn ConnectButton(
                 >
                     // Chain icon (24px)
                     {move || {
-                        let chain_info = wallet.chain_id.get()
+                        let chain_info = state.chain_id.get()
                             .map(get_chain_info)
                             .unwrap_or_else(|| get_chain_info(1));
 
@@ -302,7 +298,7 @@ pub fn ConnectButton(
                     // Chain name
                     <span style=format!("display: {};", chain_name_display)>
                         {move || {
-                            wallet.chain_id.get()
+                            state.chain_id.get()
                                 .map(|id| get_chain_info(id).name)
                                 .unwrap_or("Unknown")
                         }}
@@ -380,11 +376,11 @@ pub fn ConnectButton(
                             ", avatar_display)
                         >
                             // First letter of address
-                            {move || wallet.address.get().map(|a| format!("{}", &format!("{:?}", a)[2..3].to_uppercase())).unwrap_or_default()}
+                            {move || state.address.get().map(|a| format!("{}", &format!("{:?}", a)[2..3].to_uppercase())).unwrap_or_default()}
                         </div>
                         // Address display
                         <span style=format!("display: {};", address_display)>
-                            {move || wallet.address.get().map(|a| format_address(&a)).unwrap_or_default()}
+                            {move || state.address.get().map(|a| format_address(&a)).unwrap_or_default()}
                         </span>
                         // Dropdown icon
                         <svg

@@ -1,34 +1,57 @@
+//! NexumKitProvider - root provider component
+//!
+//! Provides all state and configuration to child components.
+
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 use web_sys::HtmlStyleElement;
-use std::collections::HashMap;
 use crate::state::modal::provide_modal_state;
-use crate::state::connection::provide_connection_state;
+use crate::state::account::{AccountState, provide_account_state};
 use crate::state::transaction::provide_transaction_store;
-use crate::theme::{Theme, ThemeOptions, LightTheme};
+use crate::config::NexumKitConfig;
+use crate::theme::{Theme, ThemeOptions};
 use crate::i18n::{Locale, provide_i18n};
 
+/// Main NexumKit provider component
+///
+/// Wraps your application and provides all NexumKit state and configuration.
+///
+/// # Example
+/// ```rust,ignore
+/// use nexum_kit::{NexumKitProvider, NexumKitConfig, chains, LightTheme};
+///
+/// let config = NexumKitConfig::builder()
+///     .app_name("My App")
+///     .chains(vec![chains::mainnet(), chains::sepolia()])
+///     .build();
+///
+/// view! {
+///     <NexumKitProvider config=config theme=LightTheme>
+///         <App />
+///     </NexumKitProvider>
+/// }
+/// ```
 #[component]
 pub fn NexumKitProvider<T: Theme + Clone + 'static>(
-    /// RPC URL mappings for each chain (chain_id -> rpc_url)
-    ///
-    /// Example:
-    /// ```rust
-    /// let mut transports = HashMap::new();
-    /// transports.insert(1, "https://eth-mainnet.g.alchemy.com/v2/YOUR-API-KEY".to_string());
-    /// transports.insert(137, "https://polygon-mainnet.g.alchemy.com/v2/YOUR-API-KEY".to_string());
-    /// ```
-    transports: HashMap<u64, String>,
+    /// NexumKit configuration
+    config: NexumKitConfig,
+    /// Theme to use (LightTheme, DarkTheme, or MidnightTheme)
     #[prop(optional)] theme: Option<T>,
+    /// Theme customization options
     #[prop(optional)] theme_options: Option<ThemeOptions>,
+    /// Locale for internationalization
     #[prop(optional)] locale: Option<Locale>,
     children: Children,
 ) -> impl IntoView where T: Default {
     // Provide modal state
     provide_modal_state();
 
-    // Provide connection state with transports
-    provide_connection_state(transports.clone());
+    // Provide account state
+    let account_state = AccountState::new();
+    provide_account_state(account_state);
+
+    // Provide config as context
+    provide_context(config);
 
     // Provide transaction store
     provide_transaction_store();
@@ -42,11 +65,10 @@ pub fn NexumKitProvider<T: Theme + Clone + 'static>(
     let theme_vars = theme_instance.build(&options);
     let css_string = theme_vars.to_css_string();
 
-    // Inject CSS variables globally using a style tag in the head
+    // Inject CSS variables globally
     Effect::new(move |_| {
         if let Some(document) = web_sys::window().and_then(|w| w.document()) {
             if let Some(head) = document.head() {
-                // Create or update style element
                 let style_id = "nexumkit-theme-vars";
                 let style_element = if let Some(existing) = document.get_element_by_id(style_id) {
                     existing.dyn_into::<HtmlStyleElement>().ok()
@@ -74,51 +96,7 @@ pub fn NexumKitProvider<T: Theme + Clone + 'static>(
     }
 }
 
-// Simplified provider for when you want to use LightTheme (most common case)
-#[component]
-pub fn NexumKitProviderSimple(
-    /// RPC URL mappings for each chain (chain_id -> rpc_url)
-    transports: HashMap<u64, String>,
-    #[prop(optional)] theme_options: Option<ThemeOptions>,
-    #[prop(optional)] locale: Option<Locale>,
-    children: Children,
-) -> impl IntoView {
-    provide_modal_state();
-    provide_connection_state(transports);
-    provide_transaction_store();
-    provide_i18n(locale.unwrap_or_default());
-
-    let options = theme_options.unwrap_or_default();
-    let theme_vars = LightTheme.build(&options);
-    let css_string = theme_vars.to_css_string();
-
-    // Inject CSS variables globally using a style tag in the head
-    Effect::new(move |_| {
-        if let Some(document) = web_sys::window().and_then(|w| w.document()) {
-            if let Some(head) = document.head() {
-                let style_id = "nexumkit-theme-vars";
-                let style_element = if let Some(existing) = document.get_element_by_id(style_id) {
-                    existing.dyn_into::<HtmlStyleElement>().ok()
-                } else {
-                    document.create_element("style").ok()
-                        .and_then(|el| {
-                            el.set_id(style_id);
-                            let _ = head.append_child(&el);
-                            el.dyn_into::<HtmlStyleElement>().ok()
-                        })
-                };
-
-                if let Some(style) = style_element {
-                    let global_css = format!(":root {{ {} }}", css_string);
-                    style.set_inner_html(&global_css);
-                }
-            }
-        }
-    });
-
-    view! {
-        <div data-nk="">
-            {children()}
-        </div>
-    }
+/// Get the NexumKitConfig from context
+pub fn config() -> NexumKitConfig {
+    expect_context::<NexumKitConfig>()
 }

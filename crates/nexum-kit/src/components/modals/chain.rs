@@ -3,9 +3,9 @@ use leptos::callback::{Callback, UnsyncCallback};
 use leptos::task::spawn_local;
 use crate::components::primitives::{Dialog, Text, BoxFontWeight};
 use crate::state::modal::{use_modal_state, ModalType};
-use crate::state::connection::use_connection_state;
-use crate::hooks::use_wallet;
+use crate::state::account::account_state;
 use crate::provider::Eip1193Transport;
+use crate::config::NexumKitConfig;
 use alloy_chains::NamedChain;
 
 /// Chain metadata with pretty names and icon URLs
@@ -297,15 +297,15 @@ fn is_testnet(chain_id: u64) -> bool {
 #[component]
 pub fn ChainModal() -> impl IntoView {
     let modal_state = use_modal_state();
-    let connection_state = use_connection_state();
-    let wallet = use_wallet();
+    let state = account_state();
+    let config = expect_context::<NexumKitConfig>();
 
     let is_open = modal_state.is_open(ModalType::Chain);
     let on_close = UnsyncCallback::new(move |_: ()| modal_state.close());
 
-    // Get available chains from connection state transports
+    // Get available chains from config
     let available_chains = StoredValue::new(
-        connection_state.transports.keys().cloned().collect::<Vec<_>>()
+        config.chains.iter().map(|c| c.id()).collect::<Vec<_>>()
     );
 
     // Signal for tracking which chain is being switched to (pending state)
@@ -313,7 +313,7 @@ pub fn ChainModal() -> impl IntoView {
 
     // Check if current chain is supported (in our configured chains)
     let is_chain_supported = move || {
-        match wallet.chain_id.get() {
+        match state.chain_id.get() {
             Some(current_id) => available_chains.get_value().contains(&current_id),
             None => true, // No chain = not connected, so not "unsupported"
         }
@@ -321,12 +321,9 @@ pub fn ChainModal() -> impl IntoView {
 
     // Handler for disconnect
     let handle_disconnect = {
-        let connection_state = connection_state.clone();
-        let modal_state = modal_state;
         Callback::new(move |_: web_sys::MouseEvent| {
-            let connection_state = connection_state.clone();
             spawn_local(async move {
-                let _ = connection_state.disconnect().await;
+                let _ = state.disconnect().await;
             });
             modal_state.close();
         })
@@ -351,7 +348,7 @@ pub fn ChainModal() -> impl IntoView {
                 </div>
 
             // Wrong network message - matches RainbowKit: simple text, no border/background
-            <Show when=move || wallet.is_connected.get() && !is_chain_supported()>
+            <Show when=move || state.is_connected() && !is_chain_supported()>
                 <div style="margin: 0 8px 14px 8px; text-align: left;">
                     <Text as_element="p" size="14px" color="modalTextSecondary" font_weight=BoxFontWeight::Medium>
                         "Wrong network"
@@ -388,7 +385,7 @@ pub fn ChainModal() -> impl IntoView {
                         let chain_icon = chain_info.icon_url;
                         let chain_color = chain_info.color;
                         let _is_test = is_testnet(chain_id);
-                        let current_chain_id = wallet.chain_id;
+                        let current_chain_id = state.chain_id;
 
                         let is_current = move || current_chain_id.get() == Some(chain_id);
                         let is_pending = move || pending_chain_id.get() == Some(chain_id);
@@ -597,7 +594,7 @@ pub fn ChainModal() -> impl IntoView {
                 </Show>
 
                 // Disconnect option (shown when on unsupported network) - matches RainbowKit
-                <Show when=move || wallet.is_connected.get() && !is_chain_supported()>
+                <Show when=move || state.is_connected() && !is_chain_supported()>
                     // Separator line
                     <div style="background: var(--nk-colors-generalBorderDim); height: 1px; margin: 0 8px;"></div>
                     // Disconnect button using MenuButton style
