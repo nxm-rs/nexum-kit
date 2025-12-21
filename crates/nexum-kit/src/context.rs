@@ -19,7 +19,7 @@
 //! #[component]
 //! fn AccountInfo() -> impl IntoView {
 //!     let state = lattice_state();
-//!     let bal = balance(state.address);
+//!     let bal = balance(state.address).build();
 //!     let name = ens_name(state.address);
 //!
 //!     view! {
@@ -42,10 +42,16 @@ pub use lattice_leptos::context::{
     account, address, chain, chain_id,
     is_connected, is_connecting, is_reconnecting,
     connection_status,
-    // Query functions
-    balance, block_number, gas_price, transaction_count,
-    transaction, transaction_receipt,
+    // Query functions and builders
+    balance, BalanceBuilder,
+    block, BlockBuilder, block_number, block_transaction_count,
+    gas_price, estimate_gas,
+    transaction_count, TransactionCountBuilder,
+    transaction, transaction_receipt, transaction_confirmations,
+    storage_at, StorageAtBuilder,
+    bytecode, BytecodeBuilder,
+    proof, ProofBuilder,
     read_contract, read_contract_raw,
     // ENS
-    ens_name, ens_address, ens_avatar,
+    ens_name, ens_address, ens_avatar, ens_resolver, ens_text,
 };
