@@ -40,7 +40,7 @@
 //! #[component]
 //! fn MyApp() -> impl IntoView {
 //!     let state = lattice_state();
-//!     let bal = balance(state.address.into());
+//!     let bal = balance(state.address.into()).build();
 //!
 //!     view! {
 //!         <Show when=move || bal.is_loading()>
@@ -79,13 +79,25 @@ pub use lattice_core::{
 };
 
 // Re-export core types for convenience
-pub use lattice_core::{LatticeAdapter, Provider, Address, Chain, U256, DynProvider};
+pub use lattice_core::{Provider, Address, Chain, U256, DynProvider};
 pub use lattice_core::{ContractCallArgs, RawContractCallArgs};
 pub use lattice_core::queries::{
-    EthQuery, BalanceQuery, BlockNumberQuery, GasPriceQuery, TransactionCountQuery,
-    EnsNameQuery, EnsAddressQuery, EnsAvatarQuery,
+    // Core trait
+    EthQuery,
+    // Balance
+    BalanceQuery,
+    // Block
+    BlockNumberQuery, BlockQuery, BlockTransactionCountQuery,
+    // Gas
+    GasPriceQuery, EstimateGasQuery,
+    // Transaction
+    TransactionCountQuery, TransactionQuery, TransactionReceiptQuery, TransactionConfirmationsQuery,
+    // Storage
+    StorageAtQuery, BytecodeQuery, ProofQuery,
+    // Contract
     ReadContractQuery, ReadContractRawQuery,
-    TransactionQuery, TransactionReceiptQuery,
+    // ENS
+    EnsNameQuery, EnsAddressQuery, EnsAvatarQuery, EnsResolverQuery, EnsTextQuery,
 };
 pub use lattice_query::{
     CacheEntry, CacheStorage, QueryError as LatticeQueryError,
@@ -380,7 +392,7 @@ where
                 // Create a minimal provider for type satisfaction.
                 // Queries like ENS create their own internal provider anyway.
                 let provider = ProviderBuilder::new()
-                    .connect("https://eth.llamarpc.com")
+                    .connect("https://eth.merkle.io")
                     .await
                     .map_err(|e| QueryError::Rpc(e.to_string()))?
                     .erased();
