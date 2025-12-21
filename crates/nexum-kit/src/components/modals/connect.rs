@@ -2,8 +2,7 @@ use leptos::prelude::*;
 use leptos::callback::{UnsyncCallback, Callback};
 use crate::components::primitives::{Dialog, Text, BoxFontWeight};
 use crate::state::modal::{use_modal_state, ModalType};
-use crate::state::account::account_state;
-use crate::config::NexumKitConfig;
+use lattice_leptos::lattice_state;
 use lattice_core::{MetaMaskConnector, setup_eip6963_discovery, EIP6963ProviderInfo};
 use wasm_bindgen_futures::spawn_local;
 use std::sync::Arc;
@@ -35,9 +34,7 @@ pub fn ConnectModal(
     #[prop(optional)] footer: Option<ConnectModalFooter>,
 ) -> impl IntoView {
     let modal_state = use_modal_state();
-    let state = account_state();
-    // Store config in a StoredValue (which is Copy) so it can be used in closures
-    let config = StoredValue::new(expect_context::<NexumKitConfig>());
+    let state = lattice_state();
 
     let is_open = modal_state.is_open(ModalType::Connect);
     let on_close = UnsyncCallback::new(move |_| modal_state.close());
@@ -153,20 +150,22 @@ pub fn ConnectModal(
                                     let wallet_icon = wallet_info.icon.clone();
                                     let _wallet_rdns = wallet_info.rdns.clone();
 
+                                    // Clone state for different closures
+                                    let state_for_connect = state.clone();
+                                    let state_for_disabled = state.clone();
+                                    let modal_state_clone = modal_state.clone();
+
                                     let handle_click = {
                                         let wallet_name = wallet_name.clone();
                                         Callback::new(move |_| {
                                             let wallet_name = wallet_name.clone();
-                                            let cfg = config.get_value();
                                             let connector = Arc::new(MetaMaskConnector::new());
-                                            let storage = cfg.storage.clone();
+                                            let state = state_for_connect.clone();
+                                            let modal_state = modal_state_clone.clone();
                                             spawn_local(async move {
                                                 tracing::info!(target: "nexum_kit::modal", %wallet_name, "connecting via EIP-6963");
-                                                let rpc_url_fn = {
-                                                    let cfg = cfg.clone();
-                                                    move |chain: alloy_chains::Chain| cfg.rpc_url(chain.id()).map(|s| s.to_string())
-                                                };
-                                                match state.connect(connector, rpc_url_fn, Some(storage.as_ref())).await {
+                                                // RPC URL and storage are configured on LatticeState during initialization
+                                                match state.connect(connector).await {
                                                     Ok(_) => {
                                                         tracing::info!(target: "nexum_kit::modal", %wallet_name, "connected successfully");
                                                         modal_state.close();
@@ -199,7 +198,7 @@ pub fn ConnectModal(
                                                 text-align: left;
                                                 cursor: pointer;
                                             "
-                                            disabled=move || state.is_connecting()
+                                            disabled=move || state_for_disabled.is_connecting()
                                             on:click=move |ev| handle_click.run(ev)
                                         >
                                             <div style="

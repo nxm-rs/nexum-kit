@@ -3,7 +3,8 @@ use leptos::callback::{Callback, UnsyncCallback};
 use leptos::task::spawn_local;
 use crate::components::primitives::{Dialog, Text, BoxFontWeight};
 use crate::state::modal::{use_modal_state, ModalType};
-use crate::state::account::account_state;
+use lattice_leptos::lattice_state;
+use lattice_core::ConnectionStatus;
 use alloy_eip1193::Eip1193Transport;
 use crate::config::NexumKitConfig;
 use alloy_chains::NamedChain;
@@ -297,7 +298,7 @@ fn is_testnet(chain_id: u64) -> bool {
 #[component]
 pub fn ChainModal() -> impl IntoView {
     let modal_state = use_modal_state();
-    let state = account_state();
+    let state = lattice_state();
     let config = StoredValue::new(expect_context::<NexumKitConfig>());
 
     let is_open = modal_state.is_open(ModalType::Chain);
@@ -311,20 +312,19 @@ pub fn ChainModal() -> impl IntoView {
     // Signal for tracking which chain is being switched to (pending state)
     let (pending_chain_id, set_pending_chain_id) = signal(None::<u64>);
 
-    // Check if current chain is supported (in our configured chains)
-    let is_chain_supported = move || {
-        match state.chain.get() {
-            Some(current) => available_chains.get_value().contains(&current.id()),
-            None => true, // No chain = not connected, so not "unsupported"
-        }
-    };
+    // Get signals (which are Copy) for use in closures
+    let status = state.status;
+    let chain_signal = state.chain;
 
     // Handler for disconnect
     let handle_disconnect = {
+        let state = state.clone();
+        let modal_state = modal_state.clone();
         Callback::new(move |_: web_sys::MouseEvent| {
-            let storage = config.get_value().storage.clone();
+            let state = state.clone();
+            let modal_state = modal_state.clone();
             spawn_local(async move {
-                let _ = state.disconnect(Some(storage.as_ref())).await;
+                let _ = state.disconnect().await;
             });
             modal_state.close();
         })
@@ -349,7 +349,14 @@ pub fn ChainModal() -> impl IntoView {
                 </div>
 
             // Wrong network message - matches RainbowKit: simple text, no border/background
-            <Show when=move || state.is_connected() && !is_chain_supported()>
+            <Show when=move || {
+                let is_connected = status.get() == ConnectionStatus::Connected;
+                let is_supported = match chain_signal.get() {
+                    Some(current) => available_chains.get_value().contains(&current.id()),
+                    None => true,
+                };
+                is_connected && !is_supported
+            }>
                 <div style="margin: 0 8px 14px 8px; text-align: left;">
                     <Text as_element="p" size="14px" color="modalTextSecondary" font_weight=BoxFontWeight::Medium>
                         "Wrong network"
@@ -420,7 +427,7 @@ pub fn ChainModal() -> impl IntoView {
                         let chain_icon = chain_info.icon_url;
                         let chain_color = chain_info.color;
                         let _is_test = is_testnet(chain_id);
-                        let current_chain = state.chain;
+                        let current_chain = chain_signal;
 
                         let is_current = move || current_chain.get().map(|c| c.id()) == Some(chain_id);
                         let is_pending = move || pending_chain_id.get() == Some(chain_id);
@@ -598,7 +605,14 @@ pub fn ChainModal() -> impl IntoView {
                 </Show>
 
                 // Disconnect option (shown when on unsupported network) - matches RainbowKit
-                <Show when=move || state.is_connected() && !is_chain_supported()>
+                <Show when=move || {
+                    let is_connected = status.get() == ConnectionStatus::Connected;
+                    let is_supported = match chain_signal.get() {
+                        Some(current) => available_chains.get_value().contains(&current.id()),
+                        None => true,
+                    };
+                    is_connected && !is_supported
+                }>
                     // Separator line
                     <div style="background: var(--nk-colors-generalBorderDim); height: 1px; margin: 0 8px;"></div>
                     // Disconnect button using MenuButton style

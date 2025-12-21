@@ -2,7 +2,7 @@ use alloy::providers::Provider;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use crate::state::modal::use_modal_state;
-use crate::state::account::account_state;
+use lattice_leptos::lattice_state;
 use crate::utils::format::format_address;
 use crate::utils::chains::get_chain_info;
 
@@ -99,7 +99,7 @@ pub fn ConnectButton(
     show_balance: ResponsiveValue<bool>,
 ) -> impl IntoView {
     let modal_state = use_modal_state();
-    let state = account_state();
+    let state = lattice_state();
 
     // Balance state - fetched reactively when address/provider/chain changes
     let (balance_display, set_balance_display) = signal(None::<String>);
@@ -213,111 +213,128 @@ pub fn ConnectButton(
         }
     "#;
 
+    // Clone state for use in closures
+    let state_for_when = state.clone();
+    let state_for_fallback = state.clone();
+    let state_for_connected = state.clone();
+
     view! {
         <style>{global_css}</style>
 
         <Show
-            when=move || state.is_connected()
-            fallback=move || {
-                let label = label_clone.clone();
-                // Disconnected state - accent button matching RainbowKit
-                view! {
-                    <button
-                        class=move || {
-                            if state.is_connecting() {
-                                "nk-connect-btn nk-connect-main-btn nk-connecting"
-                            } else {
-                                "nk-connect-btn nk-connect-main-btn"
+            when=move || state_for_when.is_connected()
+            fallback={
+                let state = state_for_fallback.clone();
+                move || {
+                    let label = label_clone.clone();
+                    let state_for_class = state.clone();
+                    let state_for_disabled = state.clone();
+                    let state_for_content = state.clone();
+                    // Disconnected state - accent button matching RainbowKit
+                    view! {
+                        <button
+                            class=move || {
+                                if state_for_class.is_connecting() {
+                                    "nk-connect-btn nk-connect-main-btn nk-connecting"
+                                } else {
+                                    "nk-connect-btn nk-connect-main-btn"
+                                }
                             }
-                        }
-                        on:click=handle_connect_click
-                        data-nk=""
-                        disabled=move || state.is_connecting()
-                    >
-                        {move || {
-                            if state.is_connecting() {
-                                "Connecting...".to_string()
-                            } else {
-                                label.clone()
-                            }
-                        }}
-                    </button>
+                            on:click=handle_connect_click
+                            data-nk=""
+                            disabled=move || state_for_disabled.is_connecting()
+                        >
+                            {move || {
+                                if state_for_content.is_connecting() {
+                                    "Connecting...".to_string()
+                                } else {
+                                    label.clone()
+                                }
+                            }}
+                        </button>
+                    }
                 }
             }
         >
-            // Connected state - chain button + account button (matching RainbowKit layout)
-            <div
-                data-nk=""
-                style="display: flex; gap: 12px; align-items: center;"
-            >
-                // Chain selector button (only show if chainStatus != None)
-                <button
-                    class="nk-connect-btn"
-                    on:click=handle_chain_click
+            {
+                let state_chain_icon = state_for_connected.clone();
+                let state_chain_name = state_for_connected.clone();
+                let state_avatar = state_for_connected.clone();
+                let state_address = state_for_connected.clone();
+                view! {
+                // Connected state - chain button + account button (matching RainbowKit layout)
+                <div
                     data-nk=""
-                    style=format!("
-                        display: {};
-                        align-items: center;
-                        background: var(--nk-colors-connectButtonBackground);
-                        border-radius: var(--nk-radii-connectButton);
-                        box-shadow: var(--nk-shadows-connectButton);
-                        color: var(--nk-colors-connectButtonText);
-                        font-family: var(--nk-fonts-body);
-                        font-weight: 700;
-                        gap: 6px;
-                        padding: 8px 10px;
-                        border: none;
-                        cursor: pointer;
-                        overflow: visible;
-                    ", chain_btn_display)
+                    style="display: flex; gap: 12px; align-items: center;"
                 >
-                    // Chain icon (24px)
-                    {move || {
-                        let chain_info = state.chain.get()
-                            .map(|c| get_chain_info(c.id()))
-                            .unwrap_or_else(|| get_chain_info(1));
-
-                        match chain_info.icon_url {
-                            Some(url) => view! {
-                                <img
-                                    src=url
-                                    alt=chain_info.name
-                                    style=format!("
-                                        display: {};
-                                        width: 24px;
-                                        height: 24px;
-                                        border-radius: 9999px;
-                                        object-fit: cover;
-                                    ", chain_icon_display)
-                                />
-                            }.into_any(),
-                            None => view! {
-                                <div
-                                    style=format!("
-                                        display: {};
-                                        width: 24px;
-                                        height: 24px;
-                                        border-radius: 9999px;
-                                        background: {};
-                                        align-items: center;
-                                        justify-content: center;
-                                        font-size: 10px;
-                                        color: white;
-                                    ", chain_icon_display, chain_info.color)
-                                >
-                                    {&chain_info.name[0..1]}
-                                </div>
-                            }.into_any(),
-                        }
-                    }}
-                    // Chain name
-                    <span style=format!("display: {};", chain_name_display)>
+                    // Chain selector button (only show if chainStatus != None)
+                    <button
+                        class="nk-connect-btn"
+                        on:click=handle_chain_click
+                        data-nk=""
+                        style=format!("
+                            display: {};
+                            align-items: center;
+                            background: var(--nk-colors-connectButtonBackground);
+                            border-radius: var(--nk-radii-connectButton);
+                            box-shadow: var(--nk-shadows-connectButton);
+                            color: var(--nk-colors-connectButtonText);
+                            font-family: var(--nk-fonts-body);
+                            font-weight: 700;
+                            gap: 6px;
+                            padding: 8px 10px;
+                            border: none;
+                            cursor: pointer;
+                            overflow: visible;
+                        ", chain_btn_display)
+                    >
+                        // Chain icon (24px)
                         {move || {
-                            state.chain.get()
-                                .map(|c| get_chain_info(c.id()).name)
-                                .unwrap_or("Unknown")
+                            let chain_info = state_chain_icon.chain.get()
+                                .map(|c| get_chain_info(c.id()))
+                                .unwrap_or_else(|| get_chain_info(1));
+
+                            match chain_info.icon_url {
+                                Some(url) => view! {
+                                    <img
+                                        src=url
+                                        alt=chain_info.name
+                                        style=format!("
+                                            display: {};
+                                            width: 24px;
+                                            height: 24px;
+                                            border-radius: 9999px;
+                                            object-fit: cover;
+                                        ", chain_icon_display)
+                                    />
+                                }.into_any(),
+                                None => view! {
+                                    <div
+                                        style=format!("
+                                            display: {};
+                                            width: 24px;
+                                            height: 24px;
+                                            border-radius: 9999px;
+                                            background: {};
+                                            align-items: center;
+                                            justify-content: center;
+                                            font-size: 10px;
+                                            color: white;
+                                        ", chain_icon_display, chain_info.color)
+                                    >
+                                        {&chain_info.name[0..1]}
+                                    </div>
+                                }.into_any(),
+                            }
                         }}
-                    </span>
+                        // Chain name
+                        <span style=format!("display: {};", chain_name_display)>
+                            {move || {
+                                state_chain_name.chain.get()
+                                    .map(|c| get_chain_info(c.id()).name)
+                                    .unwrap_or("Unknown")
+                            }}
+                        </span>
                     // Dropdown icon
                     <svg
                         fill="none"
@@ -392,11 +409,11 @@ pub fn ConnectButton(
                             ", avatar_display)
                         >
                             // First letter of address
-                            {move || state.address.get().map(|a| format!("{}", &format!("{:?}", a)[2..3].to_uppercase())).unwrap_or_default()}
+                            {move || state_avatar.address.get().map(|a| format!("{}", &format!("{:?}", a)[2..3].to_uppercase())).unwrap_or_default()}
                         </div>
                         // Address display
                         <span style=format!("display: {};", address_display)>
-                            {move || state.address.get().map(|a| format_address(&a)).unwrap_or_default()}
+                            {move || state_address.address.get().map(|a| format_address(&a)).unwrap_or_default()}
                         </span>
                         // Dropdown icon
                         <svg
@@ -416,6 +433,8 @@ pub fn ConnectButton(
                     </div>
                 </button>
             </div>
+                }
+            }
         </Show>
     }
 }

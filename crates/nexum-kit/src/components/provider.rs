@@ -7,7 +7,6 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::spawn_local;
 use web_sys::HtmlStyleElement;
 use crate::state::modal::provide_modal_state;
-use crate::state::account::{AccountState, provide_account_state};
 use crate::state::transaction::provide_transaction_store;
 use crate::config::{NexumKitConfig, storage_keys};
 use lattice_core::{EthQueryCache, EthQueryCacheExt};
@@ -46,54 +45,41 @@ pub fn NexumKitProvider<T: Theme + Clone + 'static>(
     #[prop(optional)] locale: Option<Locale>,
     children: Children,
 ) -> impl IntoView where T: Default {
-    // Provide modal state
+    // Provide modal state (UI-specific)
     provide_modal_state();
 
-    // Provide account state (nexum-kit specific, has connection logic)
-    let account_state = AccountState::new();
-    provide_account_state(account_state);
-
-    // Provide LatticeState (for lattice-leptos context functions)
+    // Create LatticeState (wraps ConnectorState from lattice-core)
     let lattice_state = LatticeState::new();
-    provide_context(lattice_state);
+
+    // Configure RPC URL resolver from NexumKitConfig
+    let chains = config.chains.clone();
+    lattice_state.set_rpc_url_resolver(move |chain| {
+        chains
+            .iter()
+            .find(|c| c.id() == chain.id())
+            .map(|c| c.rpc_url.clone())
+    });
+
+    // Configure storage from NexumKitConfig
+    // NexumKitConfig.storage is Arc<dyn Storage + Send + Sync>
+    lattice_state.set_storage(config.storage.clone());
+
+    // Provide LatticeState to context (used by components via lattice_state())
+    provide_context(lattice_state.clone());
 
     // Provide query cache
     let cache = EthQueryCache::new();
     provide_context(cache.clone());
 
-    // Sync AccountState → LatticeState and invalidate cache on changes
+    // Invalidate cache on chain/account changes
     Effect::new({
         let cache = cache.clone();
+        let state = lattice_state.clone();
         move |_| {
-            use crate::state::account::ConnectionStatus as NexumStatus;
-            use lattice_core::ConnectionStatus as LatticeStatus;
-
-            // Sync status (convert between types)
-            let status = match account_state.status.get() {
-                NexumStatus::Disconnected => LatticeStatus::Disconnected,
-                NexumStatus::Connecting => LatticeStatus::Connecting,
-                NexumStatus::Reconnecting => LatticeStatus::Reconnecting,
-                NexumStatus::Connected => LatticeStatus::Connected,
-            };
-            lattice_state.status.set(status);
-
-            // Sync address
-            let address = account_state.address.get();
-            lattice_state.address.set(address);
-
-            // Sync chain
-            let chain = account_state.chain.get();
-            lattice_state.chain.set(chain);
-
-            // Sync provider (now compatible since AccountProvider is DynProvider)
-            let provider = account_state.provider.get();
-            lattice_state.provider.set(provider);
-
-            // Invalidate cache on chain/account changes
-            if let Some(chain_id) = chain.map(|c| c.id()) {
+            if let Some(chain_id) = state.chain.get().map(|c| c.id()) {
                 cache.invalidate_chain(chain_id);
             }
-            if let Some(addr) = address {
+            if let Some(addr) = state.address.get() {
                 cache.invalidate_address(addr);
             }
         }
@@ -105,75 +91,72 @@ pub fn NexumKitProvider<T: Theme + Clone + 'static>(
     // Provide config as context
     provide_context(config);
 
-    // Provide transaction store
+    // Provide transaction store (UI-specific)
     provide_transaction_store();
 
     // Provide i18n
     provide_i18n(locale.unwrap_or_default());
 
     // Auto-reconnect on mount (runs once)
-    // Use StoredValue to track if we've already attempted auto-reconnect
     let reconnect_attempted = StoredValue::new(false);
 
-    Effect::new(move |_| {
-        // Only attempt once per provider lifetime
-        if reconnect_attempted.get_value() {
-            return;
-        }
-        reconnect_attempted.set_value(true);
+    Effect::new({
+        let state = lattice_state.clone();
+        move |_| {
+            // Only attempt once per provider lifetime
+            if reconnect_attempted.get_value() {
+                return;
+            }
+            reconnect_attempted.set_value(true);
 
-        let cfg = config_stored.get_value();
-        if !cfg.auto_reconnect {
-            tracing::debug!(target: "nexum_kit::provider", "auto-reconnect disabled");
-            return;
-        }
+            let cfg = config_stored.get_value();
+            if !cfg.auto_reconnect {
+                tracing::debug!(target: "nexum_kit::provider", "auto-reconnect disabled");
+                return;
+            }
 
-        // Don't reconnect if already connected
-        if account_state.is_connected() {
-            tracing::debug!(target: "nexum_kit::provider", "already connected");
-            return;
-        }
+            // Don't reconnect if already connected
+            if state.is_connected() {
+                tracing::debug!(target: "nexum_kit::provider", "already connected");
+                return;
+            }
 
-        // Check for stored connector
-        let last_connector_id = cfg.storage.get(storage_keys::LAST_CONNECTOR);
-        let Some(connector_id) = last_connector_id else {
-            tracing::debug!(target: "nexum_kit::provider", "no stored connector");
-            return;
-        };
-
-        tracing::info!(target: "nexum_kit::provider", %connector_id, "found stored connector");
-
-        // Find the connector in config
-        let Some(connector) = cfg.find_connector(&connector_id) else {
-            tracing::warn!(target: "nexum_kit::provider", %connector_id, "connector not found in config");
-            cfg.storage.remove(storage_keys::LAST_CONNECTOR);
-            return;
-        };
-
-        // Check if connector is installed
-        if !connector.is_installed() {
-            tracing::debug!(target: "nexum_kit::provider", %connector_id, "connector not installed");
-            return;
-        }
-
-        // Attempt silent reconnection
-        let storage = cfg.storage.clone();
-        spawn_local(async move {
-            let rpc_url_fn = {
-                let cfg = cfg.clone();
-                move |chain: alloy_chains::Chain| cfg.rpc_url(chain.id()).map(|s| s.to_string())
+            // Check for stored connector
+            let last_connector_id = cfg.storage.get(storage_keys::LAST_CONNECTOR);
+            let Some(connector_id) = last_connector_id else {
+                tracing::debug!(target: "nexum_kit::provider", "no stored connector");
+                return;
             };
 
-            match account_state.reconnect_dyn(connector, rpc_url_fn, Some(storage.as_ref())).await {
-                Ok(()) => {
-                    tracing::info!(target: "nexum_kit::provider", "auto-reconnect successful");
-                }
-                Err(e) => {
-                    tracing::debug!(target: "nexum_kit::provider", error = ?e, "auto-reconnect failed");
-                    // Storage is already cleared in reconnect() on failure
-                }
+            tracing::info!(target: "nexum_kit::provider", %connector_id, "found stored connector");
+
+            // Find the connector in config
+            let Some(connector) = cfg.find_connector(&connector_id) else {
+                tracing::warn!(target: "nexum_kit::provider", %connector_id, "connector not found in config");
+                cfg.storage.remove(storage_keys::LAST_CONNECTOR);
+                return;
+            };
+
+            // Check if connector is installed
+            if !connector.is_installed() {
+                tracing::debug!(target: "nexum_kit::provider", %connector_id, "connector not installed");
+                return;
             }
-        });
+
+            // Attempt silent reconnection using LatticeState
+            let state_for_reconnect = state.clone();
+            spawn_local(async move {
+                match state_for_reconnect.reconnect(connector).await {
+                    Ok(()) => {
+                        tracing::info!(target: "nexum_kit::provider", "auto-reconnect successful");
+                    }
+                    Err(e) => {
+                        tracing::debug!(target: "nexum_kit::provider", error = ?e, "auto-reconnect failed");
+                        // Storage is already cleared in reconnect() on failure
+                    }
+                }
+            });
+        }
     });
 
     // Build theme with options

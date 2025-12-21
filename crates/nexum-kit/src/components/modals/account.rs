@@ -2,35 +2,40 @@ use leptos::prelude::*;
 use leptos::callback::{UnsyncCallback, Callback};
 use crate::components::primitives::{Dialog, Text, BoxFontWeight};
 use crate::state::modal::{use_modal_state, ModalType};
-use crate::state::account::account_state;
-use crate::config::NexumKitConfig;
+use lattice_leptos::lattice_state;
 use crate::utils::format::format_address;
 use wasm_bindgen_futures::spawn_local;
+use lattice_core::ConnectionStatus;
 
 #[component]
 pub fn AccountModal() -> impl IntoView {
     let modal_state = use_modal_state();
-    let state = account_state();
-    let config = StoredValue::new(expect_context::<NexumKitConfig>());
+    let state = lattice_state();
 
     let is_open = modal_state.is_open(ModalType::Account);
     let on_close = UnsyncCallback::new(move |_| modal_state.close());
 
-    let handle_disconnect = {
-        Callback::new(move |_| {
-            let cfg = config.get_value();
-            let storage = cfg.storage.clone();
-            spawn_local(async move {
-                tracing::info!(target: "nexum_kit::modal", "disconnecting");
-                let _ = state.disconnect(Some(storage.as_ref())).await;
-                modal_state.close();
-            });
-        })
-    };
+    // Get signals (which are Copy) for use in closures
+    let status = state.status;
+    let address = state.address;
+
+    // Clone state for the disconnect handler
+    let state_for_disconnect = state.clone();
+    let modal_state_for_disconnect = modal_state.clone();
+
+    let handle_disconnect = Callback::new(move |_| {
+        let state = state_for_disconnect.clone();
+        let modal_state = modal_state_for_disconnect.clone();
+        spawn_local(async move {
+            tracing::info!(target: "nexum_kit::modal", "disconnecting");
+            let _ = state.disconnect().await;
+            modal_state.close();
+        });
+    });
 
     view! {
         <Dialog open=is_open on_close=on_close>
-            <Show when=move || state.is_connected()>
+            <Show when=move || status.get() == ConnectionStatus::Connected>
                 <Text
                     as_element="h2"
                     size="24px"
@@ -63,7 +68,7 @@ pub fn AccountModal() -> impl IntoView {
                         color="modalText"
                         additional_style="font-family: monospace;"
                     >
-                        {move || state.address.get().map(|a| format_address(&a)).unwrap_or_default()}
+                        {move || address.get().map(|a| format_address(&a)).unwrap_or_default()}
                     </Text>
                 </div>
 
