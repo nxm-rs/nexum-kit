@@ -428,12 +428,16 @@ fn ConnectButtonPermutations(
             </p>
 
             // Preview area
+            // Note: We track chain here to force re-render when chain changes,
+            // ensuring the ConnectButton's balance updates reactively.
             <div class="p-6 rounded-xl flex items-center justify-center" style="background: rgba(0,0,0,0.1); min-height: 80px;">
                 {move || {
                     let l = label.get();
                     let a = account_status.get();
                     let c = chain_status.get();
                     let b = show_balance.get();
+                    // Track chain to force ConnectButton recreation on chain change
+                    let _ = lattice_state().chain.get();
                     view! {
                         <ConnectButton
                             label=l
