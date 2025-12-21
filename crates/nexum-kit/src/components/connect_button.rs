@@ -1,8 +1,8 @@
-use alloy::providers::Provider;
 use leptos::prelude::*;
-use leptos::task::spawn_local;
 use crate::state::modal::use_modal_state;
-use lattice_leptos::lattice_state;
+use crate::context::balance;
+use lattice_leptos::{lattice_state, QueryState};
+use lattice_core::U256;
 use crate::utils::format::format_address;
 use crate::utils::chains::get_chain_info;
 
@@ -101,37 +101,20 @@ pub fn ConnectButton(
     let modal_state = use_modal_state();
     let state = lattice_state();
 
-    // Balance state - fetched reactively when address/provider/chain changes
-    let (balance_display, set_balance_display) = signal(None::<String>);
+    // Reactive balance query - auto-updates on address/chain changes
+    let balance_query = balance(Signal::derive(move || state.address.get())).build();
 
-    // Fetch balance when connected - reacts to address AND chain changes
-    Effect::new({
-        move |_| {
-            let provider = state.provider.get_untracked();
-            let addr = state.address.get();
-            let chain = state.chain.get();
+    // Derive display string from balance query
+    let balance_display = Signal::derive(move || {
+        let chain = state.chain.get();
+        let symbol = chain
+            .map(|c| get_chain_info(c.id()).symbol)
+            .unwrap_or("ETH");
 
-            if let (Some(provider), Some(addr)) = (provider, addr) {
-                let symbol = chain
-                    .map(|c| get_chain_info(c.id()).symbol)
-                    .unwrap_or("ETH");
-
-                spawn_local(async move {
-                    match provider.get_balance(addr).await {
-                        Ok(balance) => {
-                            let eth_balance = balance.to::<u128>() as f64 / 1e18;
-                            set_balance_display.set(Some(format!("{:.4} {}", eth_balance, symbol)));
-                        }
-                        Err(e) => {
-                            tracing::error!(target: "nexum_kit::connect_button", error = ?e, "failed to fetch balance");
-                            set_balance_display.set(None);
-                        }
-                    }
-                });
-            } else {
-                set_balance_display.set(None);
-            }
-        }
+        balance_query.data().get().map(|bal: U256| {
+            let amount = bal.to::<u128>() as f64 / 1e18;
+            format!("{:.4} {}", amount, symbol)
+        })
     });
 
     // Clone props for use in closures
