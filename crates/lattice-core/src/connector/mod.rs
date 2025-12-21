@@ -12,6 +12,7 @@ mod eip6963;
 pub mod eips;
 mod injected;
 mod metamask;
+mod state;
 
 use alloy::network::Ethereum;
 use alloy::primitives::Address;
@@ -33,6 +34,7 @@ pub use eip6963::{setup_eip6963_discovery, EIP6963Provider, EIP6963ProviderInfo}
 pub use eips::{Eip3085AddChain, Eip3326SwitchChain, SwitchOrAddChain};
 pub use injected::{get_injected_provider, has_provider_flag, is_metamask, ProviderFlag};
 pub use metamask::MetaMaskConnector;
+pub use state::{ConnectorState, RpcUrlResolver, StateChangeCallback};
 
 /// Disconnect event info.
 #[derive(Debug, Clone, Default)]

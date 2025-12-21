@@ -59,4 +59,6 @@ pub use connector::{
     Eip3326SwitchChain, Eip3085AddChain, SwitchOrAddChain,
     // Connectors
     MetaMaskConnector,
+    // Connector state
+    ConnectorState, RpcUrlResolver, StateChangeCallback,
 };

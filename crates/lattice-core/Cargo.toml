@@ -19,6 +19,7 @@ async-trait = "0.1"
 getrandom.workspace = true
 js-sys = "0.3"
 lattice-query = { path = "../lattice-query" }
+reqwest = { version = "0.12", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
