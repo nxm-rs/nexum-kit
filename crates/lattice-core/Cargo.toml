@@ -13,11 +13,15 @@ categories = ["asynchronous", "web-programming"]
 [dependencies]
 alloy = { workspace = true, features = ["provider-http", "ens", "sol-types", "rpc-types"] }
 alloy-chains = "0.2"
+async-lock = "3"
 async-trait = "0.1"
 getrandom.workspace = true
 lattice-query = { path = "../lattice-query" }
+serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+web-time = "1"
 
 [lib]
 crate-type = ["rlib"]
