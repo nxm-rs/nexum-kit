@@ -71,10 +71,32 @@ pub fn ConnectModal(
         <Dialog open=is_open on_close=on_close padding="0px">
             // CSS for wallet buttons
             <style>{"
+                .nk-wallet-btn { position: relative; }
                 .nk-wallet-btn:not(:disabled):hover { background: var(--nk-colors-menuItemBackground) !important; }
                 .nk-wallet-btn:not(:disabled):active { transform: scale(0.95); }
+                .nk-wallet-btn:not(:disabled):active::after {
+                    bottom: -1px;
+                    content: '';
+                    display: block;
+                    left: -1px;
+                    position: absolute;
+                    right: -1px;
+                    top: -1px;
+                    transform: scale(1.0526);
+                }
+                .nk-learn-more { position: relative; }
                 .nk-learn-more:hover { transform: scale(1.025); }
                 .nk-learn-more:active { transform: scale(0.95); }
+                .nk-learn-more:active::after {
+                    bottom: -1px;
+                    content: '';
+                    display: block;
+                    left: -1px;
+                    position: absolute;
+                    right: -1px;
+                    top: -1px;
+                    transform: scale(1.0789);
+                }
             "}</style>
 
             // Main container

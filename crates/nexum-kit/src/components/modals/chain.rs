@@ -361,8 +361,42 @@ pub fn ChainModal() -> impl IntoView {
             <style>{"
                 .nk-chain-list { scrollbar-width: none; -ms-overflow-style: none; }
                 .nk-chain-list::-webkit-scrollbar { display: none; }
+                .nk-chain-btn {
+                    display: flex;
+                    align-items: center;
+                    gap: 4px;
+                    width: 100%;
+                    padding: 6px;
+                    background: transparent;
+                    border: none;
+                    border-radius: var(--nk-radii-menuButton);
+                    transition: transform 0.125s ease, background 0.125s ease;
+                    font-family: var(--nk-fonts-body);
+                    font-size: 16px;
+                    font-weight: 700;
+                    color: var(--nk-colors-modalText);
+                    text-align: left;
+                    position: relative;
+                }
                 .nk-chain-btn:not(:disabled):hover { background: var(--nk-colors-menuItemBackground) !important; }
                 .nk-chain-btn:not(:disabled):active { transform: scale(0.95); }
+                .nk-chain-btn:not(:disabled):active::after {
+                    bottom: -1px;
+                    content: '';
+                    display: block;
+                    left: -1px;
+                    position: absolute;
+                    right: -1px;
+                    top: -1px;
+                    transform: scale(1.0526);
+                }
+                .nk-chain-btn.nk-current {
+                    background: var(--nk-colors-accentColor);
+                    color: var(--nk-colors-accentColorForeground);
+                    box-shadow: var(--nk-shadows-selectedOption);
+                    border: 1px solid var(--nk-colors-selectedOptionBorder);
+                }
+                .nk-chain-btn.nk-clickable { cursor: pointer; }
             "}</style>
             <div class="nk-chain-list" style="
                 display: flex;
@@ -444,44 +478,13 @@ pub fn ChainModal() -> impl IntoView {
 
                         view! {
                             <button
-                                class="nk-chain-btn"
-                                style=move || {
-                                    // Base style matching RainbowKit MenuButton
-                                    // Padding: 6px desktop, 8px mobile (using 6px as default)
-                                    let base = "
-                                        display: flex;
-                                        align-items: center;
-                                        gap: 4px;
-                                        width: 100%;
-                                        padding: 6px;
-                                        background: transparent;
-                                        border: none;
-                                        border-radius: var(--nk-radii-menuButton);
-                                        transition: transform 0.125s ease, background 0.125s ease;
-                                        font-family: var(--nk-fonts-body);
-                                        font-size: 16px;
-                                        font-weight: 700;
-                                        color: var(--nk-colors-modalText);
-                                        text-align: left;
-                                    ";
-
+                                class=move || {
                                     if is_current() {
-                                        // Selected chain - accent background with border
-                                        format!("{}
-                                            background: var(--nk-colors-accentColor);
-                                            color: var(--nk-colors-accentColorForeground);
-                                            box-shadow: var(--nk-shadows-selectedOption);
-                                            border: 1px solid var(--nk-colors-selectedOptionBorder);
-                                        ", base)
-                                    } else if is_pending() {
-                                        // Pending state - no dim, just waiting
-                                        base.to_string()
+                                        "nk-chain-btn nk-current"
                                     } else if pending_chain_id.get().is_some() {
-                                        // Another chain is pending, disable this one
-                                        base.to_string()
+                                        "nk-chain-btn"
                                     } else {
-                                        // Default - hover shows background via CSS class
-                                        format!("{} cursor: pointer;", base)
+                                        "nk-chain-btn nk-clickable"
                                     }
                                 }
                                 disabled=move || pending_chain_id.get().is_some() || is_current()
