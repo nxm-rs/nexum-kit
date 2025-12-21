@@ -22,7 +22,6 @@ pub mod config;
 pub mod context;
 pub mod state;
 pub mod theme;
-pub mod account;
 pub mod utils;
 pub mod i18n;
 pub mod prelude;
@@ -94,25 +93,19 @@ pub use config::{
     ConnectorGroup,
     Storage,
     LocalStorage,
-    AccountError,
     Chain,
     NamedChain,
     chains,
 };
 
-// Account connector re-exports
-pub use account::{
-    IntoAlloyProvider,
-    AccountConnector,
-    ConnectorMetadata,
-    ConnectionLifecycle,
-    ConnectorInfo,
-    ConnectionMethod,
-    // Connector implementations
-    Eip1193Connector,
+// Connector re-exports from lattice-core
+pub use lattice_core::{
+    LatticeError,
+    Connector, ConnectorMetadata, ConnectorLifecycle, ConnectorEvents, IntoAlloyProvider,
+    ConnectorInfo, ConnectorMethod, ConnectInfo, DisconnectInfo, DownloadUrls,
+    Eip1193Connector, Eip1193Events, InjectedProvider, ProviderFlag,
+    get_injected_provider, has_provider_flag, is_metamask,
+    setup_eip6963_discovery, EIP6963Provider, EIP6963ProviderInfo,
+    Eip3326SwitchChain, Eip3085AddChain, SwitchOrAddChain,
     MetaMaskConnector,
-    // EIP traits
-    Eip3326SwitchChain,
-    Eip3085AddChain,
-    SwitchOrAddChain,
 };

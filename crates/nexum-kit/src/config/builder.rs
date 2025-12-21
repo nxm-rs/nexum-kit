@@ -3,9 +3,8 @@
 //! Provides the main configuration struct for NexumKit with a builder pattern.
 
 use std::sync::Arc;
-use crate::account::AccountConnector;
+use lattice_core::{Connector, Storage, LocalStorage};
 use super::chain::ChainConfig;
-use super::storage::{Storage, LocalStorage};
 
 /// App metadata for wallet connections (WalletConnect, etc.)
 #[derive(Debug, Clone)]
@@ -64,12 +63,12 @@ pub struct ConnectorGroup {
     /// Group name (e.g., "Popular", "More")
     pub name: String,
     /// Connectors in this group
-    pub connectors: Vec<Arc<dyn AccountConnector>>,
+    pub connectors: Vec<Arc<dyn Connector>>,
 }
 
 impl ConnectorGroup {
     /// Create a new connector group
-    pub fn new(name: impl Into<String>, connectors: Vec<Arc<dyn AccountConnector>>) -> Self {
+    pub fn new(name: impl Into<String>, connectors: Vec<Arc<dyn Connector>>) -> Self {
         Self {
             name: name.into(),
             connectors,
@@ -77,12 +76,12 @@ impl ConnectorGroup {
     }
 
     /// Create a "Popular" group
-    pub fn popular(connectors: Vec<Arc<dyn AccountConnector>>) -> Self {
+    pub fn popular(connectors: Vec<Arc<dyn Connector>>) -> Self {
         Self::new("Popular", connectors)
     }
 
     /// Create a "More" group for additional wallets
-    pub fn more(connectors: Vec<Arc<dyn AccountConnector>>) -> Self {
+    pub fn more(connectors: Vec<Arc<dyn Connector>>) -> Self {
         Self::new("More", connectors)
     }
 }
@@ -138,12 +137,12 @@ impl NexumKitConfig {
     }
 
     /// Get all connectors flattened from groups
-    pub fn all_connectors(&self) -> impl Iterator<Item = &Arc<dyn AccountConnector>> {
+    pub fn all_connectors(&self) -> impl Iterator<Item = &Arc<dyn Connector>> {
         self.connectors.iter().flat_map(|g| g.connectors.iter())
     }
 
     /// Find a connector by ID
-    pub fn find_connector(&self, id: &str) -> Option<Arc<dyn AccountConnector>> {
+    pub fn find_connector(&self, id: &str) -> Option<Arc<dyn Connector>> {
         self.all_connectors()
             .find(|c| c.metadata().id == id)
             .cloned()

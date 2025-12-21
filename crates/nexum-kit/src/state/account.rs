@@ -7,10 +7,11 @@ use alloy::providers::{Provider, ProviderBuilder};
 use alloy_chains::Chain;
 use leptos::prelude::*;
 
-use crate::account::AccountConnector;
-use crate::config::{AccountError, Storage, storage_keys};
-use lattice_core::provider::{CacheLayer, DeduplicationProviderLayer};
-use lattice_core::DynProvider;
+use lattice_core::{
+    Connector, Storage, storage_keys,
+    provider::{CacheLayer, DeduplicationProviderLayer},
+    DynProvider, LatticeError,
+};
 
 /// Connection status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,9 +34,9 @@ pub struct AccountState {
     pub status: RwSignal<ConnectionStatus>,
     pub address: RwSignal<Option<Address>>,
     pub chain: RwSignal<Option<Chain>>,
-    pub connector: RwSignal<Option<Arc<dyn AccountConnector>>>,
+    pub connector: RwSignal<Option<Arc<dyn Connector>>>,
     pub provider: RwSignal<Option<AccountProvider>>,
-    pub error: RwSignal<Option<AccountError>>,
+    pub error: RwSignal<Option<LatticeError>>,
     /// Cache layer for caching immutable RPC responses.
     cache_layer: StoredValue<CacheLayer>,
     /// Deduplication layer for fan-out of in-flight requests.
@@ -98,15 +99,15 @@ impl AccountState {
         connector: Arc<C>,
         rpc_url_fn: F,
         storage: Option<&S>,
-    ) -> Result<(), AccountError>
+    ) -> Result<(), LatticeError>
     where
-        C: AccountConnector + 'static,
+        C: Connector + 'static,
         F: Fn(Chain) -> Option<String> + Clone + 'static,
         S: Storage + ?Sized,
     {
         if self.status.get_untracked() == ConnectionStatus::Connecting {
             tracing::warn!("Connection already in progress");
-            return Err(AccountError::PendingRequest);
+            return Err(LatticeError::PendingRequest);
         }
 
         if self.status.get_untracked() == ConnectionStatus::Connected {
@@ -139,9 +140,9 @@ impl AccountState {
         connector: Arc<C>,
         rpc_url_fn: F,
         storage: Option<&S>,
-    ) -> Result<(), AccountError>
+    ) -> Result<(), LatticeError>
     where
-        C: AccountConnector + 'static,
+        C: Connector + 'static,
         F: Fn(Chain) -> Option<String> + Clone + 'static,
         S: Storage + ?Sized,
     {
@@ -165,13 +166,13 @@ impl AccountState {
 
     /// Attempt silent reconnection with a dynamic connector (for auto-reconnect from config).
     ///
-    /// This is the same as `reconnect` but accepts `Arc<dyn AccountConnector>` directly.
+    /// This is the same as `reconnect` but accepts `Arc<dyn Connector>` directly.
     pub async fn reconnect_dyn<F, S>(
         &self,
-        connector: Arc<dyn AccountConnector>,
+        connector: Arc<dyn Connector>,
         rpc_url_fn: F,
         storage: Option<&S>,
-    ) -> Result<(), AccountError>
+    ) -> Result<(), LatticeError>
     where
         F: Fn(Chain) -> Option<String> + Clone + 'static,
         S: Storage + ?Sized,
@@ -200,9 +201,9 @@ impl AccountState {
         address: Address,
         rpc_url_fn: F,
         storage: Option<&S>,
-    ) -> Result<(), AccountError>
+    ) -> Result<(), LatticeError>
     where
-        C: AccountConnector + 'static,
+        C: Connector + 'static,
         F: Fn(Chain) -> Option<String> + Clone + 'static,
         S: Storage + ?Sized,
     {
@@ -211,14 +212,14 @@ impl AccountState {
         let chain = connector.chain().await?;
 
         let rpc_url = rpc_url_fn(chain)
-            .ok_or_else(|| AccountError::NoRpcConfigured { chain_id: chain.id() })?;
+            .ok_or_else(|| LatticeError::NoRpcConfigured { chain_id: chain.id() })?;
 
         tracing::info!("Using RPC: {} for {:?}", rpc_url, chain);
 
         let wallet_layer = connector.wallet_layer();
         let url: reqwest::Url = rpc_url
             .parse()
-            .map_err(|e| AccountError::provider(format!("Invalid RPC URL: {}", e)))?;
+            .map_err(|e| LatticeError::provider(format!("Invalid RPC URL: {}", e)))?;
 
         // Build provider with caching and deduplication layers
         let cache_layer = self.cache_layer.get_value();
@@ -253,11 +254,11 @@ impl AccountState {
 
     async fn finalize_connection_dyn<F, S>(
         &self,
-        connector: Arc<dyn AccountConnector>,
+        connector: Arc<dyn Connector>,
         address: Address,
         rpc_url_fn: F,
         storage: Option<&S>,
-    ) -> Result<(), AccountError>
+    ) -> Result<(), LatticeError>
     where
         F: Fn(Chain) -> Option<String> + Clone + 'static,
         S: Storage + ?Sized,
@@ -267,14 +268,14 @@ impl AccountState {
         let chain = connector.chain().await?;
 
         let rpc_url = rpc_url_fn(chain)
-            .ok_or_else(|| AccountError::NoRpcConfigured { chain_id: chain.id() })?;
+            .ok_or_else(|| LatticeError::NoRpcConfigured { chain_id: chain.id() })?;
 
         tracing::info!("Using RPC: {} for {:?}", rpc_url, chain);
 
         let wallet_layer = connector.wallet_layer();
         let url: reqwest::Url = rpc_url
             .parse()
-            .map_err(|e| AccountError::provider(format!("Invalid RPC URL: {}", e)))?;
+            .map_err(|e| LatticeError::provider(format!("Invalid RPC URL: {}", e)))?;
 
         // Build provider with caching and deduplication layers
         let cache_layer = self.cache_layer.get_value();
@@ -309,7 +310,7 @@ impl AccountState {
 
     fn setup_event_listeners<C, F>(&self, connector: &Arc<C>, rpc_url_fn: F)
     where
-        C: AccountConnector + 'static,
+        C: Connector + 'static,
         F: Fn(Chain) -> Option<String> + Clone + 'static,
     {
         // Capture signals and layers for use in callbacks
@@ -384,7 +385,7 @@ impl AccountState {
         }));
     }
 
-    fn setup_event_listeners_dyn<F>(&self, connector: &Arc<dyn AccountConnector>, rpc_url_fn: F)
+    fn setup_event_listeners_dyn<F>(&self, connector: &Arc<dyn Connector>, rpc_url_fn: F)
     where
         F: Fn(Chain) -> Option<String> + Clone + 'static,
     {
@@ -463,7 +464,7 @@ impl AccountState {
     /// Disconnect from the current account.
     ///
     /// If storage is provided, clears the stored connector ID to prevent auto-reconnect.
-    pub async fn disconnect<S>(&self, storage: Option<&S>) -> Result<(), AccountError>
+    pub async fn disconnect<S>(&self, storage: Option<&S>) -> Result<(), LatticeError>
     where
         S: Storage + ?Sized,
     {

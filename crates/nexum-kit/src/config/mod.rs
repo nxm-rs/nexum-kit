@@ -5,15 +5,12 @@
 
 mod chain;
 mod builder;
-mod storage;
-mod error;
 
 pub use chain::{ChainConfig, ChainConfigBuilder, Currency};
 pub use builder::{NexumKitConfig, NexumKitConfigBuilder, AppInfo, ConnectorGroup};
-pub use storage::{Storage, LocalStorage, keys as storage_keys};
-pub use error::AccountError;
 
-// Re-export alloy_chains for convenience
+// Re-export from lattice-core
+pub use lattice_core::{Storage, LocalStorage, storage_keys};
 pub use alloy_chains::{Chain, NamedChain};
 
 /// Pre-defined chain configurations with default public RPC URLs

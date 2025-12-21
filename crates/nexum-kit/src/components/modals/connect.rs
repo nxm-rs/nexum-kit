@@ -4,8 +4,7 @@ use crate::components::primitives::{Dialog, Text, BoxFontWeight};
 use crate::state::modal::{use_modal_state, ModalType};
 use crate::state::account::account_state;
 use crate::config::NexumKitConfig;
-use crate::account::connectors::MetaMaskConnector;
-use crate::account::eip6963::{setup_eip6963_discovery, EIP6963ProviderInfo};
+use lattice_core::{MetaMaskConnector, setup_eip6963_discovery, EIP6963ProviderInfo};
 use wasm_bindgen_futures::spawn_local;
 use std::sync::Arc;
 
