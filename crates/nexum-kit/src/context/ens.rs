@@ -5,7 +5,7 @@ use alloy::primitives::Address;
 use alloy::providers::ProviderBuilder;
 use leptos::prelude::*;
 
-use crate::query::{query, QueryError, QueryKey, QueryOptions, QueryState};
+use crate::query::{query, EthQueryKey, QueryError, QueryOptions, QueryState};
 
 /// Default mainnet RPC URL for ENS resolution.
 /// ENS only works on mainnet, so we need a mainnet endpoint regardless of connected chain.
@@ -64,10 +64,10 @@ pub fn ens_name(address: Signal<Option<Address>>) -> QueryState<String> {
     query(
         move || {
             let addr = address.get()?;
-            Some(QueryKey::EnsName { address: addr })
+            Some(EthQueryKey::EnsName { address: addr })
         },
         move |key| async move {
-            let QueryKey::EnsName { address } = key else {
+            let EthQueryKey::EnsName { address } = key else {
                 return Err(QueryError::InvalidKey);
             };
 
@@ -138,10 +138,10 @@ pub fn ens_address(name: Signal<Option<String>>) -> QueryState<Address> {
             if n.is_empty() || !n.contains('.') {
                 return None;
             }
-            Some(QueryKey::EnsAddress { name: n })
+            Some(EthQueryKey::EnsAddress { name: n })
         },
         move |key| async move {
-            let QueryKey::EnsAddress { name } = key else {
+            let EthQueryKey::EnsAddress { name } = key else {
                 return Err(QueryError::InvalidKey);
             };
 
@@ -227,10 +227,10 @@ pub fn ens_avatar(address: Signal<Option<Address>>) -> QueryState<String> {
     query(
         move || {
             let addr = address.get()?;
-            Some(QueryKey::EnsAvatar { address: addr })
+            Some(EthQueryKey::EnsAvatar { address: addr })
         },
         move |key| async move {
-            let QueryKey::EnsAvatar { address } = key else {
+            let EthQueryKey::EnsAvatar { address } = key else {
                 return Err(QueryError::InvalidKey);
             };
 

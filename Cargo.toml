@@ -1,6 +1,7 @@
 [workspace]
 members = [
   "crates/alloy-eip1193",
+  "crates/lattice-query",
   "crates/nexum-kit",
   "crates/nexum-button",
   "crates/create-leptos-nexumkit",
@@ -17,6 +18,7 @@ repository = "https://github.com/nxm-rs/nexum-kit"
 homepage = "https://github.com/nxm-rs/nexum-kit"
 
 [workspace.dependencies]
+alloy-primitives = { version = "1.4", default-features = false }
 leptos = { version = "0.8", features = ["csr"] }
 leptos_meta = "0.8"
 leptos_router = "0.8"

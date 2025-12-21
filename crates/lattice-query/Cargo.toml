@@ -1,0 +1,22 @@
+[package]
+name = "lattice-query"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license = "AGPL-3.0-or-later"
+repository.workspace = true
+homepage.workspace = true
+description = "Framework-agnostic query cache with stale-while-revalidate semantics"
+keywords = ["cache", "query", "async", "ethereum", "wasm"]
+categories = ["caching", "asynchronous"]
+
+[dependencies]
+alloy-primitives.workspace = true
+web-time = "1"
+tracing.workspace = true
+thiserror = "2"
+
+[dev-dependencies]
+
+[lib]
+crate-type = ["rlib"]

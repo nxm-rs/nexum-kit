@@ -11,13 +11,13 @@
 //! # Example
 //!
 //! ```rust,ignore
-//! use nexum_kit::query::{query, QueryKey, QueryOptions, QueryState};
+//! use nexum_kit::query::{query, EthQueryKey, QueryOptions, QueryState};
 //!
 //! // Low-level query (most users should use balance(), ens_name(), etc.)
 //! let balance: QueryState<U256> = query(
-//!     move || Some(QueryKey::Balance { chain_id: 1, address: addr.get()? }),
+//!     move || Some(EthQueryKey::Balance { chain_id: 1, address: addr.get()? }),
 //!     move |key| async move {
-//!         let QueryKey::Balance { address, .. } = key else { unreachable!() };
+//!         let EthQueryKey::Balance { address, .. } = key else { unreachable!() };
 //!         provider.get_balance(address).await.map_err(|e| QueryError::Rpc(e.to_string()))
 //!     },
 //!     QueryOptions::volatile(),
@@ -31,29 +31,34 @@
 //! }
 //! ```
 
-mod cache;
-mod error;
 mod key;
 mod state;
 
-pub use cache::QueryCache;
-pub use error::QueryError;
-pub use key::QueryKey;
-pub use state::{CacheEntry, QueryOptions, QueryState};
+// Re-export from lattice-query (framework-agnostic cache)
+pub use lattice_query::{CacheEntry, QueryCache, QueryError, QueryKey, QueryOptions};
+
+// Ethereum-specific key type and helpers
+pub use key::{EthQueryCacheExt, EthQueryKey};
+
+// Leptos-specific query state
+pub use state::QueryState;
 
 use std::future::Future;
 
 use leptos::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
+/// Type alias for the Ethereum query cache used in NexumKit.
+pub type EthQueryCache = QueryCache<EthQueryKey>;
+
 /// Get the QueryCache from context.
-pub fn query_cache() -> QueryCache {
-    expect_context::<QueryCache>()
+pub fn query_cache() -> EthQueryCache {
+    expect_context::<EthQueryCache>()
 }
 
 /// Provide QueryCache to the context.
-pub fn provide_query_cache() -> QueryCache {
-    let cache = QueryCache::new();
+pub fn provide_query_cache() -> EthQueryCache {
+    let cache = EthQueryCache::new();
     provide_context(cache.clone());
     cache
 }
@@ -75,7 +80,7 @@ pub fn provide_query_cache() -> QueryCache {
 ///
 /// # Features
 ///
-/// - **Caching**: Results are cached by `QueryKey`
+/// - **Caching**: Results are cached by `EthQueryKey`
 /// - **Deduplication**: Parallel requests for the same key share a single fetch
 /// - **Stale-while-revalidate**: Returns stale data immediately while refetching
 /// - **Manual refetch**: Call `state.refetch()` to force a refresh
@@ -84,23 +89,19 @@ pub fn provide_query_cache() -> QueryCache {
 ///
 /// ```rust,ignore
 /// let balance = query(
-///     move || Some(QueryKey::Balance { chain_id: 1, address: addr.get()? }),
+///     move || Some(EthQueryKey::Balance { chain_id: 1, address: addr.get()? }),
 ///     move |key| async move {
-///         let QueryKey::Balance { address, .. } = key else { unreachable!() };
+///         let EthQueryKey::Balance { address, .. } = key else { unreachable!() };
 ///         provider.get_balance(address).await.map_err(|e| QueryError::Rpc(e.to_string()))
 ///     },
 ///     QueryOptions::volatile(),
 /// );
 /// ```
-pub fn query<T, K, F, Fut>(
-    key_fn: K,
-    fetch_fn: F,
-    options: QueryOptions,
-) -> QueryState<T>
+pub fn query<T, K, F, Fut>(key_fn: K, fetch_fn: F, options: QueryOptions) -> QueryState<T>
 where
     T: Clone + Send + Sync + 'static,
-    K: Fn() -> Option<QueryKey> + Clone + Send + Sync + 'static,
-    F: Fn(QueryKey) -> Fut + Clone + Send + Sync + 'static,
+    K: Fn() -> Option<EthQueryKey> + Clone + Send + Sync + 'static,
+    F: Fn(EthQueryKey) -> Fut + Clone + Send + Sync + 'static,
     Fut: Future<Output = Result<T, QueryError>> + 'static,
 {
     let cache = query_cache();

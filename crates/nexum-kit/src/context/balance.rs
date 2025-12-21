@@ -4,7 +4,7 @@ use alloy::primitives::{Address, U256};
 use alloy::providers::Provider;
 use leptos::prelude::*;
 
-use crate::query::{query, QueryError, QueryKey, QueryOptions, QueryState};
+use crate::query::{query, EthQueryKey, QueryError, QueryOptions, QueryState};
 use crate::state::account_state;
 
 /// Get the balance for an address on the current chain.
@@ -68,7 +68,7 @@ pub fn balance(address: Signal<Option<Address>>) -> QueryState<U256> {
         move || {
             let addr = address.get()?;
             let chain = state.chain.get()?;
-            Some(QueryKey::Balance {
+            Some(EthQueryKey::Balance {
                 chain_id: chain.id(),
                 address: addr,
             })
@@ -78,7 +78,7 @@ pub fn balance(address: Signal<Option<Address>>) -> QueryState<U256> {
             // The query will be re-run when the key changes (which depends on chain/address).
             let provider = state.provider.get_untracked();
             async move {
-                let QueryKey::Balance { address, .. } = key else {
+                let EthQueryKey::Balance { address, .. } = key else {
                     return Err(QueryError::InvalidKey);
                 };
                 let provider = provider.ok_or(QueryError::NotConnected)?;
@@ -126,13 +126,13 @@ pub fn balance_on_chain(
     query(
         move || {
             let addr = address.get()?;
-            Some(QueryKey::Balance {
+            Some(EthQueryKey::Balance {
                 chain_id,
                 address: addr,
             })
         },
         move |key| async move {
-            let QueryKey::Balance { address, .. } = key else {
+            let EthQueryKey::Balance { address, .. } = key else {
                 return Err(QueryError::InvalidKey);
             };
 

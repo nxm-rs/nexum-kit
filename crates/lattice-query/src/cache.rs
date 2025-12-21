@@ -4,9 +4,12 @@ use std::any::Any;
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
-use super::error::QueryError;
-use super::key::QueryKey;
-use super::state::{CacheEntry, QueryOptions};
+use alloy_primitives::Address;
+
+use crate::entry::CacheEntry;
+use crate::error::QueryError;
+use crate::key::QueryKey;
+use crate::options::QueryOptions;
 
 /// Thread-safe cache entry wrapper.
 /// We use Box<dyn Any + Send + Sync> for type-erased storage.
@@ -14,10 +17,10 @@ type CacheValue = Box<dyn Any + Send + Sync>;
 
 /// Central query cache manager.
 ///
-/// Provided via Leptos context, manages all cached queries.
+/// Manages all cached queries with stale-while-revalidate semantics.
 /// This replaces TanStack Query in the React/RainbowKit stack.
 ///
-/// The cache is thread-safe (Send + Sync) for Leptos context requirements.
+/// The cache is thread-safe (Send + Sync) for use across async boundaries.
 #[derive(Clone)]
 pub struct QueryCache {
     /// The cache store (type-erased for flexibility).
@@ -76,25 +79,30 @@ impl QueryCache {
 
         match entry {
             Some(entry) if entry.is_expired() => {
-                tracing::debug!(target: "nexum_kit::query_cache", ?key, "cache expired");
+                tracing::debug!(target: "lattice_query::cache", ?key, "cache expired");
                 None
             }
             Some(entry) => {
                 let stale = entry.is_stale();
-                tracing::debug!(target: "nexum_kit::query_cache", ?key, stale, "cache hit");
+                tracing::debug!(target: "lattice_query::cache", ?key, stale, "cache hit");
                 Some(entry.clone())
             }
             None => {
-                tracing::debug!(target: "nexum_kit::query_cache", ?key, "cache miss");
+                tracing::debug!(target: "lattice_query::cache", ?key, "cache miss");
                 None
             }
         }
     }
 
     /// Set cached data.
-    pub fn set<T: Clone + Send + Sync + 'static>(&self, key: QueryKey, data: T, options: &QueryOptions) {
+    pub fn set<T: Clone + Send + Sync + 'static>(
+        &self,
+        key: QueryKey,
+        data: T,
+        options: &QueryOptions,
+    ) {
         tracing::debug!(
-            target: "nexum_kit::query_cache",
+            target: "lattice_query::cache",
             ?key,
             stale_time = ?options.stale_time,
             cache_time = ?options.cache_time,
@@ -108,12 +116,15 @@ impl QueryCache {
 
     /// Check if a key exists in the cache (even if expired).
     pub fn contains(&self, key: &QueryKey) -> bool {
-        self.cache.read().map(|c| c.contains_key(key)).unwrap_or(false)
+        self.cache
+            .read()
+            .map(|c| c.contains_key(key))
+            .unwrap_or(false)
     }
 
     /// Invalidate a specific query.
     pub fn invalidate(&self, key: &QueryKey) {
-        tracing::debug!(target: "nexum_kit::query_cache", ?key, "invalidate");
+        tracing::debug!(target: "lattice_query::cache", ?key, "invalidate");
         if let Ok(mut cache) = self.cache.write() {
             cache.remove(key);
         }
@@ -133,7 +144,7 @@ impl QueryCache {
 
             if !keys_to_remove.is_empty() {
                 tracing::debug!(
-                    target: "nexum_kit::query_cache",
+                    target: "lattice_query::cache",
                     count = keys_to_remove.len(),
                     "invalidate matching"
                 );
@@ -149,15 +160,15 @@ impl QueryCache {
     ///
     /// Called on chain switch to clear stale chain-specific data.
     pub fn invalidate_chain(&self, chain_id: u64) {
-        tracing::info!(target: "nexum_kit::query_cache", chain_id, "invalidate chain");
+        tracing::info!(target: "lattice_query::cache", chain_id, "invalidate chain");
         self.invalidate_matching(|key| key.chain_id() == Some(chain_id));
     }
 
     /// Invalidate all queries for a specific address.
     ///
     /// Called on account switch to clear stale address-specific data.
-    pub fn invalidate_address(&self, address: alloy::primitives::Address) {
-        tracing::info!(target: "nexum_kit::query_cache", ?address, "invalidate address");
+    pub fn invalidate_address(&self, address: Address) {
+        tracing::info!(target: "lattice_query::cache", ?address, "invalidate address");
         self.invalidate_matching(|key| key.address() == Some(address));
     }
 
@@ -166,7 +177,7 @@ impl QueryCache {
         if let Ok(mut cache) = self.cache.write() {
             let count = cache.len();
             cache.clear();
-            tracing::info!(target: "nexum_kit::query_cache", count, "cache cleared");
+            tracing::info!(target: "lattice_query::cache", count, "cache cleared");
         }
     }
 
@@ -182,7 +193,10 @@ impl QueryCache {
 
     /// Check if a request is already in flight for this key.
     pub fn is_fetching(&self, key: &QueryKey) -> bool {
-        self.in_flight.read().map(|f| f.contains_key(key)).unwrap_or(false)
+        self.in_flight
+            .read()
+            .map(|f| f.contains_key(key))
+            .unwrap_or(false)
     }
 
     /// Mark a request as in-flight.
@@ -191,7 +205,7 @@ impl QueryCache {
             let entry = in_flight.entry(key.clone()).or_default();
             entry.subscriber_count += 1;
             tracing::debug!(
-                target: "nexum_kit::query_cache",
+                target: "lattice_query::cache",
                 ?key,
                 subscribers = entry.subscriber_count,
                 "fetch started"
@@ -205,7 +219,7 @@ impl QueryCache {
             if let Some(state) = in_flight.get_mut(key) {
                 state.subscriber_count = state.subscriber_count.saturating_sub(1);
                 tracing::debug!(
-                    target: "nexum_kit::query_cache",
+                    target: "lattice_query::cache",
                     ?key,
                     remaining = state.subscriber_count,
                     "fetch complete"
@@ -236,7 +250,7 @@ impl QueryCache {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alloy::primitives::address;
+    use alloy_primitives::address;
 
     #[test]
     fn test_cache_set_get() {
