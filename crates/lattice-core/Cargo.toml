@@ -11,8 +11,13 @@ keywords = ["ethereum", "web3", "blockchain", "alloy", "wasm"]
 categories = ["asynchronous", "web-programming"]
 
 [dependencies]
-alloy.workspace = true
+alloy = { workspace = true, features = ["provider-http", "ens", "sol-types", "rpc-types"] }
 alloy-chains = "0.2"
+async-trait = "0.1"
+getrandom.workspace = true
+lattice-query = { path = "../lattice-query" }
+thiserror.workspace = true
+tracing.workspace = true
 
 [lib]
 crate-type = ["rlib"]

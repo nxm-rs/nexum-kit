@@ -14,8 +14,13 @@ categories = ["web-programming", "wasm"]
 lattice-core = { path = "../lattice-core" }
 lattice-query = { path = "../lattice-query" }
 leptos.workspace = true
+alloy = { workspace = true, features = ["provider-http", "ens", "sol-types", "rpc-types", "signers"] }
+alloy-chains = "0.2"
 wasm-bindgen-futures = "0.4"
 tracing.workspace = true
+getrandom.workspace = true
+thiserror = "2"
+serde_json = "1"
 
 [lib]
 crate-type = ["rlib"]

@@ -17,6 +17,10 @@ pub enum QueryError {
     #[error("RPC error: {0}")]
     Rpc(String),
 
+    /// ABI decoding error.
+    #[error("Decode error: {0}")]
+    Decode(String),
+
     /// Resource not found (e.g., no ENS name for address).
     #[error("Not found: {0}")]
     NotFound(String),
