@@ -1,5 +1,5 @@
 use leptos::prelude::*;
-use crate::context::balance;
+use leptos::task::spawn_local;
 use crate::state::modal::use_modal_state;
 use crate::state::account::account_state;
 use crate::utils::format::format_address;
@@ -100,20 +100,37 @@ pub fn ConnectButton(
     let modal_state = use_modal_state();
     let state = account_state();
 
-    // Use the balance context function - automatically cached and deduplicated
-    let balance_state = balance(state.address.into());
+    // Balance state - fetched reactively when address/provider/chain changes
+    let (balance_display, set_balance_display) = signal(None::<String>);
 
-    // Format balance for display
-    let balance_display = Memo::new(move |_| {
-        let chain = state.chain.get();
-        let symbol = chain
-            .map(|c| get_chain_info(c.id()).symbol)
-            .unwrap_or("ETH");
+    // Fetch balance when connected - reacts to address AND chain changes
+    Effect::new({
+        move |_| {
+            let provider = state.provider.get_untracked();
+            let addr = state.address.get();
+            let chain = state.chain.get();
 
-        balance_state.data.get().map(|bal| {
-            let eth_balance = bal.to::<u128>() as f64 / 1e18;
-            format!("{:.4} {}", eth_balance, symbol)
-        })
+            if let (Some(provider), Some(addr)) = (provider, addr) {
+                let symbol = chain
+                    .map(|c| get_chain_info(c.id()).symbol)
+                    .unwrap_or("ETH");
+
+                spawn_local(async move {
+                    match provider.get_balance(addr).await {
+                        Ok(balance) => {
+                            let eth_balance = balance.to::<u128>() as f64 / 1e18;
+                            set_balance_display.set(Some(format!("{:.4} {}", eth_balance, symbol)));
+                        }
+                        Err(e) => {
+                            tracing::error!(target: "nexum_kit::connect_button", error = ?e, "failed to fetch balance");
+                            set_balance_display.set(None);
+                        }
+                    }
+                });
+            } else {
+                set_balance_display.set(None);
+            }
+        }
     });
 
     // Clone props for use in closures
@@ -154,7 +171,8 @@ pub fn ConnectButton(
     let avatar_display = if show_avatar { "flex" } else { "none" };
     let address_display = if show_address { "block" } else { "none" };
 
-    // Global CSS for hover effects only (these are safe to share)
+    // Global CSS for hover effects and connect button states
+    // The ::after pseudo-element counter-scales during active to maintain edge consistency
     let global_css = r#"
         .nk-connect-btn {
             position: relative;
@@ -165,6 +183,32 @@ pub fn ConnectButton(
         }
         .nk-connect-btn:active {
             transform: scale(0.95);
+        }
+        .nk-connect-btn:active::after {
+            bottom: -1px;
+            content: "";
+            display: block;
+            left: -1px;
+            position: absolute;
+            right: -1px;
+            top: -1px;
+            transform: scale(1.0789);
+        }
+        .nk-connect-main-btn {
+            background: var(--nk-colors-accentColor);
+            border-radius: var(--nk-radii-connectButton);
+            box-shadow: var(--nk-shadows-connectButton);
+            color: var(--nk-colors-accentColorForeground);
+            font-family: var(--nk-fonts-body);
+            font-weight: 700;
+            height: 40px;
+            padding: 0 14px;
+            border: none;
+            cursor: pointer;
+        }
+        .nk-connect-main-btn.nk-connecting {
+            opacity: 0.6;
+            cursor: wait;
         }
     "#;
 
@@ -178,29 +222,16 @@ pub fn ConnectButton(
                 // Disconnected state - accent button matching RainbowKit
                 view! {
                     <button
-                        class="nk-connect-btn"
+                        class=move || {
+                            if state.is_connecting() {
+                                "nk-connect-btn nk-connect-main-btn nk-connecting"
+                            } else {
+                                "nk-connect-btn nk-connect-main-btn"
+                            }
+                        }
                         on:click=handle_connect_click
                         data-nk=""
                         disabled=move || state.is_connecting()
-                        style=move || {
-                            let base = "
-                                background: var(--nk-colors-accentColor);
-                                border-radius: var(--nk-radii-connectButton);
-                                box-shadow: var(--nk-shadows-connectButton);
-                                color: var(--nk-colors-accentColorForeground);
-                                font-family: var(--nk-fonts-body);
-                                font-weight: 700;
-                                height: 40px;
-                                padding: 0 14px;
-                                border: none;
-                                cursor: pointer;
-                            ";
-                            if state.is_connecting() {
-                                format!("{} opacity: 0.6; cursor: wait;", base)
-                            } else {
-                                base.to_string()
-                            }
-                        }
                     >
                         {move || {
                             if state.is_connecting() {
@@ -236,6 +267,7 @@ pub fn ConnectButton(
                         padding: 8px 10px;
                         border: none;
                         cursor: pointer;
+                        overflow: visible;
                     ", chain_btn_display)
                 >
                     // Chain icon (24px)
@@ -319,6 +351,7 @@ pub fn ConnectButton(
                         border: none;
                         cursor: pointer;
                         padding: 0;
+                        overflow: visible;
                     "
                 >
                     // Balance display (when showBalance is true)
@@ -326,11 +359,7 @@ pub fn ConnectButton(
                         style=format!("display: {}; padding: 8px 8px 8px 12px;", balance_display_style)
                     >
                         {move || {
-                            if balance_state.is_loading() {
-                                "...".to_string()
-                            } else {
-                                balance_display.get().unwrap_or_else(|| "...".to_string())
-                            }
+                            balance_display.get().unwrap_or_else(|| "...".to_string())
                         }}
                     </div>
 
