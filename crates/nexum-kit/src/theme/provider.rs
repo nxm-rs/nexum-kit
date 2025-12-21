@@ -19,6 +19,15 @@ impl ThemeContext {
         }
     }
 
+    /// Update the theme reactively.
+    ///
+    /// This will update all CSS variables and trigger re-renders of themed components.
+    pub fn set_theme<T: Theme>(&self, theme: &T) {
+        let options = self.options.get_untracked();
+        self.theme_vars.set(theme.build(&options));
+    }
+
+    /// Update theme options and rebuild current theme vars.
     pub fn set_options(&self, options: ThemeOptions) {
         self.options.set(options);
     }
@@ -35,8 +44,10 @@ pub fn provide_theme<T: Theme>(theme: &T, options: ThemeOptions) -> ThemeContext
     ctx
 }
 
-/// Get theme from Leptos context
-pub fn use_theme() -> ThemeContext {
+/// Get theme context from Leptos context.
+///
+/// Returns the [`ThemeContext`] which can be used to reactively update the theme.
+pub fn theme() -> ThemeContext {
     expect_context::<ThemeContext>()
 }
 

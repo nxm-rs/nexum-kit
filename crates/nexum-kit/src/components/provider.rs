@@ -11,7 +11,7 @@ use crate::state::transaction::provide_transaction_store;
 use crate::config::{NexumKitConfig, storage_keys};
 use lattice_core::{EthQueryCache, EthQueryCacheExt};
 use lattice_leptos::LatticeState;
-use crate::theme::{Theme, ThemeOptions};
+use crate::theme::{Theme, ThemeOptions, ThemeContext};
 use crate::i18n::{Locale, provide_i18n};
 
 /// Main NexumKit provider component
@@ -159,20 +159,17 @@ pub fn NexumKitProvider<T: Theme + Clone + 'static>(
         }
     });
 
-    // Build theme with options
+    // Build theme with options and provide ThemeContext
     let theme_instance = theme.unwrap_or_default();
     let options = theme_options.unwrap_or_default();
-    let theme_vars = theme_instance.build(&options);
-    let css_string = theme_vars.to_css_string();
+    let theme_ctx = ThemeContext::new(&theme_instance, options);
+    provide_context(theme_ctx.clone());
 
-    // Inject CSS variables globally (once on mount)
+    // Inject CSS variables globally and update reactively when theme changes
     Effect::new({
-        let css_injected = StoredValue::new(false);
+        let theme_ctx = theme_ctx.clone();
         move |_| {
-            if css_injected.get_value() {
-                return;
-            }
-            css_injected.set_value(true);
+            let css_string = theme_ctx.css_string();
 
             if let Some(document) = web_sys::window().and_then(|w| w.document()) {
                 if let Some(head) = document.head() {

@@ -37,8 +37,8 @@ pub use components::{
 
 pub use theme::{
     Theme, LightTheme, DarkTheme, MidnightTheme,
-    ThemeProvider, ThemeOptions, AccentColorPreset,
-    BorderRadius, FontStack, OverlayBlur
+    ThemeProvider, ThemeContext, ThemeOptions, AccentColorPreset,
+    BorderRadius, FontStack, OverlayBlur, theme,
 };
 
 // Context functions (idiomatic Rust API)

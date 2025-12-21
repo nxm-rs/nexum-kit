@@ -11,4 +11,4 @@ pub use types::{
 pub use light::LightTheme;
 pub use dark::DarkTheme;
 pub use midnight::MidnightTheme;
-pub use provider::{ThemeProvider, ThemeContext, provide_theme, use_theme};
+pub use provider::{ThemeProvider, ThemeContext, provide_theme, theme};

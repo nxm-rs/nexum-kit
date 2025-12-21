@@ -5,7 +5,7 @@ pub use crate::components::{
     AccountStatus, ChainStatus, ResponsiveValue, ConnectButtonDefaults,
 };
 pub use crate::components::primitives::{Box, Text, BoxDisplay, BoxFontWeight, BoxTextAlign, QrCode};
-pub use crate::theme::{Theme, LightTheme, DarkTheme, MidnightTheme, ThemeOptions};
+pub use crate::theme::{Theme, ThemeContext, LightTheme, DarkTheme, MidnightTheme, ThemeOptions, theme};
 pub use crate::context::{balance, ens_name, ens_address, ens_avatar};
 pub use crate::state::{use_transaction_store, TransactionStatus};
 pub use lattice_leptos::{LatticeState, lattice_state};
