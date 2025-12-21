@@ -104,21 +104,25 @@ pub fn ConnectButton(
     // Reactive balance query - auto-updates on address/chain changes
     let balance_query = balance(Signal::derive(move || state.address.get())).build();
 
-    // Debug: Log when chain or balance changes
-    #[cfg(debug_assertions)]
+    // Ensure balance is fetched when component mounts or chain/address changes
+    // This is needed because Effects created inside components that are inside
+    // reactive closures may not trigger correctly on their own.
     Effect::new({
         let state = state.clone();
         move |_| {
+            // Track address and chain to trigger refetch when they change
+            let addr = state.address.get();
             let chain = state.chain.get();
-            let bal = balance_query.data().get();
-            let fetching = balance_query.is_fetching().get();
-            tracing::debug!(
-                target: "nexum_kit::connect_button",
-                chain_id = ?chain.map(|c| c.id()),
-                balance = ?bal.map(|b| b.to::<u128>()),
-                fetching = fetching,
-                "balance state"
-            );
+
+            // Only refetch if we have an address (connected)
+            if addr.is_some() {
+                tracing::debug!(
+                    target: "nexum_kit::connect_button",
+                    chain_id = ?chain.map(|c| c.id()),
+                    "triggering balance refetch"
+                );
+                balance_query.refetch();
+            }
         }
     });
 
