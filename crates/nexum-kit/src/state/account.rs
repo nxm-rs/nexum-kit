@@ -3,13 +3,14 @@
 use std::sync::Arc;
 
 use alloy::primitives::Address;
-use alloy::providers::ProviderBuilder;
+use alloy::providers::{Provider, ProviderBuilder};
 use alloy_chains::Chain;
 use leptos::prelude::*;
 
 use crate::account::AccountConnector;
 use crate::config::{AccountError, Storage, storage_keys};
 use lattice_core::provider::{CacheLayer, DeduplicationProviderLayer};
+use lattice_core::DynProvider;
 
 /// Connection status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,8 +21,8 @@ pub enum ConnectionStatus {
     Connected,
 }
 
-/// Provider type for Leptos signal compatibility.
-pub type AccountProvider = Arc<dyn alloy::providers::Provider>;
+/// Provider type - uses DynProvider for compatibility with lattice-leptos.
+pub type AccountProvider = DynProvider;
 
 /// Account state - manages wallet connection lifecycle.
 ///
@@ -226,8 +227,8 @@ impl AccountState {
             .layer(dedup_layer)
             .layer(cache_layer)
             .layer(wallet_layer)
-            .connect_http(url);
-        let provider: AccountProvider = Arc::new(provider);
+            .connect_http(url)
+            .erased();
 
         // Set up EIP-1193 event listeners
         self.setup_event_listeners(&connector, rpc_url_fn);
@@ -282,8 +283,8 @@ impl AccountState {
             .layer(dedup_layer)
             .layer(cache_layer)
             .layer(wallet_layer)
-            .connect_http(url);
-        let provider: AccountProvider = Arc::new(provider);
+            .connect_http(url)
+            .erased();
 
         // Set up EIP-1193 event listeners
         self.setup_event_listeners_dyn(&connector, rpc_url_fn);
@@ -351,8 +352,9 @@ impl AccountState {
                         .layer(dedup_layer.clone())
                         .layer(cache_layer.clone())
                         .layer(wallet_layer)
-                        .connect_http(url);
-                    provider_signal.set(Some(Arc::new(new_provider)));
+                        .connect_http(url)
+                        .erased();
+                    provider_signal.set(Some(new_provider));
                     tracing::info!("Provider rebuilt for chain {:?}", chain);
                 }
             } else {
@@ -426,8 +428,9 @@ impl AccountState {
                         .layer(dedup_layer.clone())
                         .layer(cache_layer.clone())
                         .layer(wallet_layer)
-                        .connect_http(url);
-                    provider_signal.set(Some(Arc::new(new_provider)));
+                        .connect_http(url)
+                        .erased();
+                    provider_signal.set(Some(new_provider));
                     tracing::info!("Provider rebuilt for chain {:?}", chain);
                 }
             } else {

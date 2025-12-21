@@ -1,3 +1,4 @@
+use alloy::providers::Provider;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use crate::state::modal::use_modal_state;

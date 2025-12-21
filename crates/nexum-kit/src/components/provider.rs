@@ -10,7 +10,8 @@ use crate::state::modal::provide_modal_state;
 use crate::state::account::{AccountState, provide_account_state};
 use crate::state::transaction::provide_transaction_store;
 use crate::config::{NexumKitConfig, storage_keys};
-use lattice_core::EthQueryCache;
+use lattice_core::{EthQueryCache, EthQueryCacheExt};
+use lattice_leptos::LatticeState;
 use crate::theme::{Theme, ThemeOptions};
 use crate::i18n::{Locale, provide_i18n};
 
@@ -48,13 +49,55 @@ pub fn NexumKitProvider<T: Theme + Clone + 'static>(
     // Provide modal state
     provide_modal_state();
 
-    // Provide account state
+    // Provide account state (nexum-kit specific, has connection logic)
     let account_state = AccountState::new();
     provide_account_state(account_state);
 
+    // Provide LatticeState (for lattice-leptos context functions)
+    let lattice_state = LatticeState::new();
+    provide_context(lattice_state);
+
     // Provide query cache
     let cache = EthQueryCache::new();
-    provide_context(cache);
+    provide_context(cache.clone());
+
+    // Sync AccountState → LatticeState and invalidate cache on changes
+    Effect::new({
+        let cache = cache.clone();
+        move |_| {
+            use crate::state::account::ConnectionStatus as NexumStatus;
+            use lattice_core::ConnectionStatus as LatticeStatus;
+
+            // Sync status (convert between types)
+            let status = match account_state.status.get() {
+                NexumStatus::Disconnected => LatticeStatus::Disconnected,
+                NexumStatus::Connecting => LatticeStatus::Connecting,
+                NexumStatus::Reconnecting => LatticeStatus::Reconnecting,
+                NexumStatus::Connected => LatticeStatus::Connected,
+            };
+            lattice_state.status.set(status);
+
+            // Sync address
+            let address = account_state.address.get();
+            lattice_state.address.set(address);
+
+            // Sync chain
+            let chain = account_state.chain.get();
+            lattice_state.chain.set(chain);
+
+            // Sync provider (now compatible since AccountProvider is DynProvider)
+            let provider = account_state.provider.get();
+            lattice_state.provider.set(provider);
+
+            // Invalidate cache on chain/account changes
+            if let Some(chain_id) = chain.map(|c| c.id()) {
+                cache.invalidate_chain(chain_id);
+            }
+            if let Some(addr) = address {
+                cache.invalidate_address(addr);
+            }
+        }
+    });
 
     // Store config for use in effects
     let config_stored = StoredValue::new(config.clone());
