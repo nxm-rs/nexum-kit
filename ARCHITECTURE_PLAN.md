@@ -1,8 +1,8 @@
 # NexumKit Architecture Plan: State Management & Provider Design
 
-**Version:** 2.3
+**Version:** 2.4
 **Date:** 2025-12-21
-**Status:** Implementation Complete (Lattice Library Added)
+**Status:** Implementation Complete (Lattice Library Stack Complete)
 
 ---
 
@@ -382,28 +382,38 @@ allowing other Rust frameworks (Dioxus, Yew, native) to use the same core.
 ```
 crates/
   lattice-query/    # Framework-agnostic query cache with trait-based storage
-  lattice-core/     # LatticeAdapter trait + EthQueryKey (Ethereum-specific)
-  lattice-leptos/   # Leptos bindings with reactive signals
-  nexum-kit/        # UI kit (consumes lattice-leptos)
+  lattice-core/     # EthQuery trait + EthQueryKey + query implementations
+  lattice-leptos/   # Leptos bindings: LatticeProvider, eth_query(), context functions
+  nexum-kit/        # UI kit: ConnectButton, modals, NexumKitProvider
+  alloy-eip1193/    # EIP-1193 provider for browser wallets
 ```
 
 #### Dependency Graph
 
 ```
-                    alloy
-                      │
-        ┌─────────────┼─────────────┐
-        ▼             ▼             ▼
-  lattice-core   lattice-query   alloy-eip1193
-        │             │             │
-        └──────┬──────┴──────┬──────┘
-               ▼             ▼
-         lattice-leptos   nexum-kit
-               │             │
-               └──────┬──────┘
-                      ▼
-                  User App
+                         alloy
+                           │
+        ┌──────────────────┼──────────────────┐
+        ▼                  ▼                  ▼
+  lattice-query      lattice-core       alloy-eip1193
+        │                  │                  │
+        └────────┬─────────┘                  │
+                 ▼                            │
+           lattice-leptos ◄───────────────────┘
+                 │
+        ┌────────┴────────┐
+        ▼                 ▼
+    nexum-kit         (Other frameworks)
+        │
+        ▼
+    User App
 ```
+
+**Crate Responsibilities:**
+- **lattice-query**: `QueryCache<K, S>`, `CacheStorage` trait, `MemoryStorage`, `QueryState` trait
+- **lattice-core**: `EthQuery` trait, `EthQueryKey`, all query structs, `ChainConfig`, `LatticeConfig`
+- **lattice-leptos**: `LatticeProvider`, `LatticeState`, `LeptosQueryState`, `query()`, `eth_query()`, context functions
+- **nexum-kit**: `NexumKitProvider`, `ConnectButton`, `ConnectModal`, `AccountModal`, `ChainModal`, connectors
 
 #### lattice-query (Framework-Agnostic Cache)
 
@@ -457,8 +467,30 @@ pub enum EthQueryKey {
     EnsAvatar { address: Address },
     EnsAddress { name: String },
     BlockNumber { chain_id: u64 },
+    GasPrice { chain_id: u64 },
+    TransactionCount { chain_id: u64, address: Address },
+    Transaction { chain_id: u64, hash: B256 },
+    TransactionReceipt { chain_id: u64, hash: B256 },
+    ReadContract { chain_id: u64, address: Address, calldata: Bytes },
     Custom(String),
 }
+
+/// Framework-agnostic query trait
+#[async_trait]
+pub trait EthQuery: Clone + Send + Sync + 'static {
+    type Output: Clone + Send + Sync + 'static;
+    type Args: Clone + Send + Sync + 'static;
+
+    fn key(&self, args: &Self::Args, chain_id: u64) -> EthQueryKey;
+    async fn fetch<P: Provider>(&self, args: Self::Args, provider: P) -> Result<Self::Output, QueryError>;
+    fn options(&self) -> QueryOptions;
+}
+
+// Implemented queries:
+// - BalanceQuery, BlockNumberQuery, GasPriceQuery, TransactionCountQuery
+// - EnsNameQuery, EnsAddressQuery, EnsAvatarQuery
+// - ReadContractQuery<T>, ReadContractRawQuery
+// - TransactionQuery, TransactionReceiptQuery
 
 /// Extension trait for Ethereum-specific cache invalidation
 pub trait EthQueryCacheExt {
@@ -490,14 +522,36 @@ impl<T: Clone + Send + Sync + 'static> QueryState<T> for LeptosQueryState<T> {
 }
 
 /// Create a cached query with stale-while-revalidate
-pub fn query<T, K, KeyFn, FetchFn, Fut>(
-    key_fn: KeyFn,
-    fetch_fn: FetchFn,
-    options: QueryOptions,
-) -> LeptosQueryState<T>;
+pub fn query<T, K, KeyFn, FetchFn, Fut>(key_fn: KeyFn, fetch_fn: FetchFn, options: QueryOptions) -> LeptosQueryState<T>;
 
-// Generic reactive wrappers in lattice_leptos::context
-pub fn balance<A: LatticeAdapter>(adapter: A, address: Signal<Option<Address>>) -> LeptosQueryState<U256>;
+/// Create an Ethereum query using EthQuery trait (wallet-connected)
+pub fn eth_query<Q: EthQuery>(q: Q, args: Signal<Option<Q::Args>>) -> LeptosQueryState<Q::Output>;
+
+/// Create an Ethereum query that doesn't require wallet (e.g., ENS on mainnet)
+pub fn eth_query_global<Q: EthQuery>(q: Q, args: Signal<Option<Q::Args>>) -> LeptosQueryState<Q::Output>;
+
+// Context functions in lattice_leptos::context:
+// Account state:
+pub fn account() -> LatticeState;
+pub fn address() -> Signal<Option<Address>>;
+pub fn chain() -> Signal<Option<Chain>>;
+pub fn chain_id() -> Signal<Option<u64>>;
+pub fn is_connected() -> Signal<bool>;
+pub fn is_connecting() -> Signal<bool>;
+pub fn is_reconnecting() -> Signal<bool>;
+pub fn connection_status() -> Signal<ConnectionStatus>;
+
+// Connected queries (require wallet):
+pub fn balance(address: Signal<Option<Address>>) -> LeptosQueryState<U256>;
+pub fn block_number() -> LeptosQueryState<u64>;
+pub fn gas_price() -> LeptosQueryState<u128>;
+pub fn transaction_count(address: Signal<Option<Address>>) -> LeptosQueryState<u64>;
+pub fn transaction(hash: Signal<Option<B256>>) -> LeptosQueryState<Transaction>;
+pub fn transaction_receipt(hash: Signal<Option<B256>>) -> LeptosQueryState<TransactionReceipt>;
+pub fn read_contract<T: SolCall>(args: Signal<Option<ContractCallArgs<T>>>) -> LeptosQueryState<T::Return>;
+pub fn read_contract_raw(args: Signal<Option<RawContractCallArgs>>) -> LeptosQueryState<Bytes>;
+
+// Global queries (mainnet, no wallet needed):
 pub fn ens_name(address: Signal<Option<Address>>) -> LeptosQueryState<String>;
 pub fn ens_address(name: Signal<Option<String>>) -> LeptosQueryState<Address>;
 pub fn ens_avatar(address: Signal<Option<Address>>) -> LeptosQueryState<String>;
@@ -842,8 +896,14 @@ connect_modal()
 | Phase 3 | Context Function Refinement | ✅ Complete | 10/10 |
 | Phase 4 | UI Integration | ✅ Complete | 8/8 |
 | Phase 5 | Documentation & Examples | 🟡 In Progress | 3/5 |
+| Lattice | Framework-agnostic library stack | ✅ Complete | New |
 
 **Overall: 41/43 tasks complete (~95%)**
+
+**Lattice Library Stack (Complete):**
+- `lattice-query`: Framework-agnostic cache with `CacheStorage` trait
+- `lattice-core`: `EthQuery` trait + 10 query implementations + `EthQueryKey`
+- `lattice-leptos`: `LeptosQueryState` + `eth_query()` + full context API
 
 ### Recent Commits (refactor/account-state-architecture branch)
 
@@ -875,6 +935,16 @@ Key changes implemented:
 - Added generic reactive wrappers to `lattice_leptos::context` (balance, ens_name, etc.)
 - nexum-kit now uses lattice types: `LeptosQueryState`, `EthQueryKey`, `QueryCache`
 - `CacheStorage` trait enables pluggable backends (memory, localStorage, IndexedDB)
+
+**Lattice Query Implementations (2025-12-21):**
+- Added `EthQuery` trait in `lattice-core` for framework-agnostic query definitions
+- Implemented all core queries: `BalanceQuery`, `BlockNumberQuery`, `GasPriceQuery`, `TransactionCountQuery`
+- Implemented ENS queries: `EnsNameQuery`, `EnsAddressQuery`, `EnsAvatarQuery`
+- Implemented contract queries: `ReadContractQuery<T>` (typed via `sol!`), `ReadContractRawQuery`
+- Implemented transaction queries: `TransactionQuery`, `TransactionReceiptQuery`
+- Added `eth_query()` and `eth_query_global()` in `lattice-leptos` for ergonomic query creation
+- Full context function set in `lattice_leptos::context`: account, address, chain, balance, ens_*, etc.
+- nexum-kit updated to use lattice-leptos context functions directly
 
 ---
 
