@@ -632,7 +632,7 @@ fn EnsDemo(
 
     // When resolved_address changes, update lookup_address for reverse lookup demo
     Effect::new(move |_| {
-        if let Some(addr) = resolved_address.data.get() {
+        if let Some(addr) = resolved_address.data().get() {
             set_lookup_address.set(Some(addr));
         }
     });
@@ -735,14 +735,14 @@ fn EnsDemo(
                 <div class="flex items-center gap-4">
                     // Avatar with emoji fallback
                     {move || {
-                        let avatar_url = resolved_avatar.data.get();
-                        let addr = resolved_address.data.get().or(lookup_address.get());
+                        let avatar_url: Option<String> = resolved_avatar.data().get();
+                        let addr = resolved_address.data().get().or(lookup_address.get());
 
-                        if let Some(url) = avatar_url {
-                            let display_url = if url.starts_with("ipfs://") {
+                        if let Some(ref url) = avatar_url {
+                            let display_url: String = if url.starts_with("ipfs://") {
                                 url.replace("ipfs://", "https://ipfs.io/ipfs/")
                             } else {
-                                url
+                                url.clone()
                             };
                             view! {
                                 <img
@@ -783,7 +783,7 @@ fn EnsDemo(
                         >
                             {move || {
                                 // Show the name from either source, formatted
-                                let name = resolved_name.data.get()
+                                let name = resolved_name.data().get()
                                     .or_else(|| selected_name.get())
                                     .unwrap_or_else(|| "No name".to_string());
                                 format_ens(&name)
@@ -796,7 +796,7 @@ fn EnsDemo(
                             style=move || format!("color: {};", text_color.run(()))
                         >
                             {move || {
-                                resolved_address.data.get()
+                                resolved_address.data().get()
                                     .or(lookup_address.get())
                                     .map(|addr| format!("{:?}", addr))
                                     .unwrap_or_else(|| "Resolving...".to_string())
@@ -810,14 +810,14 @@ fn EnsDemo(
                     <span
                         class="px-2 py-1 rounded"
                         style=move || {
-                            if resolved_address.data.get().is_some() || lookup_address.get().is_some() {
+                            if resolved_address.data().get().is_some() || lookup_address.get().is_some() {
                                 "background: rgba(52, 199, 89, 0.2); color: rgb(52, 199, 89);"
                             } else {
                                 "background: rgba(255, 149, 0, 0.2); color: rgb(255, 149, 0);"
                             }
                         }
                     >
-                        {move || if resolved_address.data.get().is_some() || lookup_address.get().is_some() {
+                        {move || if resolved_address.data().get().is_some() || lookup_address.get().is_some() {
                             "✓ Address resolved"
                         } else {
                             "⏳ Resolving..."
@@ -827,14 +827,14 @@ fn EnsDemo(
                     <span
                         class="px-2 py-1 rounded"
                         style=move || {
-                            if resolved_avatar.data.get().is_some() {
+                            if resolved_avatar.data().get().is_some() {
                                 "background: rgba(52, 199, 89, 0.2); color: rgb(52, 199, 89);"
                             } else {
                                 "background: rgba(128, 128, 128, 0.2); color: rgba(128, 128, 128, 0.8);"
                             }
                         }
                     >
-                        {move || if resolved_avatar.data.get().is_some() {
+                        {move || if resolved_avatar.data().get().is_some() {
                             "✓ Avatar found"
                         } else {
                             "No avatar"
@@ -1194,15 +1194,15 @@ fn DemoSection(
                     <div class="flex items-center gap-4 p-4 rounded-lg" style="background: rgba(0,0,0,0.1);">
                         // Avatar with emoji fallback
                         {move || {
-                            let avatar_url = ens_avatar_state.data.get();
+                            let avatar_url: Option<String> = ens_avatar_state.data().get();
                             let addr = state.address.get();
 
-                            if let Some(url) = avatar_url {
+                            if let Some(ref url) = avatar_url {
                                 // Handle IPFS URLs by converting to gateway
-                                let display_url = if url.starts_with("ipfs://") {
+                                let display_url: String = if url.starts_with("ipfs://") {
                                     url.replace("ipfs://", "https://ipfs.io/ipfs/")
                                 } else {
-                                    url
+                                    url.clone()
                                 };
                                 view! {
                                     <img
@@ -1239,7 +1239,7 @@ fn DemoSection(
                         // Name and Address
                         <div class="flex-1">
                             // ENS Name (if available, with truncation)
-                            {move || ens_name_state.data.get().map(|name| {
+                            {move || ens_name_state.data().get().map(|name| {
                                 let formatted = format_ens(&name);
                                 let title = formatted.clone();
                                 view! {
