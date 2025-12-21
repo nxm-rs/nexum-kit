@@ -267,7 +267,7 @@ fn AppContent(
                     class="text-lg"
                     style=move || format!("color: {}; opacity: 0.8;", text_color.run(()))
                 >
-                    "Phase 2: Core Components Complete ✨"
+                    "Lattice Architecture Complete"
                 </p>
             </div>
 
@@ -338,12 +338,12 @@ fn AppContent(
                     class="space-y-2"
                     style=move || format!("color: {}; opacity: 0.8;", text_color.run(()))
                 >
-                    <li>"✅ Theme system with CSS variables"</li>
-                    <li>"✅ Modal state management"</li>
-                    <li>"✅ Animated dialog component"</li>
-                    <li>"✅ Connect button with theming"</li>
+                    <li>"✅ lattice-core: Framework-agnostic state"</li>
+                    <li>"✅ lattice-leptos: Reactive signals & context"</li>
+                    <li>"✅ lattice-query: Stale-while-revalidate cache"</li>
+                    <li>"✅ ENS resolution (name, avatar, address)"</li>
+                    <li>"✅ Auto-reconnect on page reload"</li>
                     <li>"✅ Light, Dark & Midnight themes"</li>
-                    <li>"✅ Box & Text primitive components"</li>
                 </ul>
 
                 <div class="pt-4">
@@ -852,19 +852,25 @@ fn DemoSection(
     card_bg: Callback<(), &'static str>,
     text_color: Callback<(), &'static str>,
 ) -> impl IntoView {
-    let state = account_state();
+    let state = lattice_state();
     let modal_state = use_modal_state();
 
+    // Extract signals (which are Copy) for use in closures
+    let status = state.status;
+    let address = state.address;
+    let chain = state.chain;
+    let provider = state.provider;
+
     // ENS context functions - reactive to account address changes
-    let ens_name_state = ens_name(Signal::derive(move || state.address.get()));
-    let ens_avatar_state = ens_avatar(Signal::derive(move || state.address.get()));
+    let ens_name_state = ens_name(Signal::derive(move || address.get()));
+    let ens_avatar_state = ens_avatar(Signal::derive(move || address.get()));
 
     // Debug: Log connection status
     Effect::new({
         move |_| {
             tracing::info!("DemoSection - is_connected: {}, address: {:?}",
-                state.is_connected(),
-                state.address.get()
+                status.get() == ConnectionStatus::Connected,
+                address.get()
             );
         }
     });
@@ -885,7 +891,7 @@ fn DemoSection(
     // Handler: Personal Sign
     let handle_personal_sign = move |_| {
         // Read values before entering async context
-        let addr = state.address.get_untracked();
+        let addr = address.get_untracked();
 
         if addr.is_none() {
             set_signature_result.set(Some("No address connected".to_string()));
@@ -925,8 +931,8 @@ fn DemoSection(
     // Handler: EIP-712 Typed Data Sign
     let handle_typed_sign = move |_| {
         // Read values before entering async context
-        let addr = state.address.get_untracked();
-        let chain_id = state.chain.get_untracked().map(|c| c.id()).unwrap_or(1);
+        let addr = address.get_untracked();
+        let chain_id = chain.get_untracked().map(|c| c.id()).unwrap_or(1);
 
         if addr.is_none() {
             set_typed_signature_result.set(Some("No address connected".to_string()));
@@ -994,8 +1000,8 @@ fn DemoSection(
     // Handler: Fetch My Balance
     let handle_fetch_my_balance = move |_| {
         // Read values before entering async context
-        let provider = state.provider.get_untracked();
-        let addr = state.address.get_untracked();
+        let provider = provider.get_untracked();
+        let addr = address.get_untracked();
 
         if provider.is_none() || addr.is_none() {
             set_balance_result.set(Some("Not connected".to_string()));
@@ -1008,6 +1014,7 @@ fn DemoSection(
             let addr = addr.unwrap();
             match provider.get_balance(addr).await {
                 Ok(balance) => {
+                    let balance: alloy::primitives::U256 = balance;
                     let eth_balance = balance.to::<u128>() as f64 / 1e18;
                     let result = format!("{:.6} ETH", eth_balance);
                     tracing::info!("My balance: {}", result);
@@ -1025,7 +1032,7 @@ fn DemoSection(
     // Handler: Fetch Vitalik's Balance
     let handle_fetch_vitalik_balance = move |_| {
         // Read values before entering async context
-        let provider = state.provider.get_untracked();
+        let provider = provider.get_untracked();
 
         if provider.is_none() {
             set_vitalik_balance_result.set(Some("Not connected".to_string()));
@@ -1042,6 +1049,7 @@ fn DemoSection(
 
             match provider.get_balance(vitalik).await {
                 Ok(balance) => {
+                    let balance: alloy::primitives::U256 = balance;
                     let eth_balance = balance.to::<u128>() as f64 / 1e18;
                     let result = format!("{:.6} ETH", eth_balance);
                     tracing::info!("vitalik.eth balance: {}", result);
@@ -1059,7 +1067,7 @@ fn DemoSection(
     // Handler: Fetch Block Number
     let handle_fetch_block_number = move |_| {
         // Read values before entering async context
-        let provider = state.provider.get_untracked();
+        let provider = provider.get_untracked();
 
         if provider.is_none() {
             set_block_number_result.set(Some("Not connected".to_string()));
@@ -1087,8 +1095,8 @@ fn DemoSection(
     // Handler: Send Transaction
     let handle_send_transaction = move |_| {
         // Read values before entering async context
-        let provider = state.provider.get_untracked();
-        let addr = state.address.get_untracked();
+        let provider = provider.get_untracked();
+        let addr = address.get_untracked();
 
         if provider.is_none() || addr.is_none() {
             set_send_tx_result.set(Some("Not connected".to_string()));
@@ -1158,7 +1166,7 @@ fn DemoSection(
 
             match provider.send_transaction(tx).await {
                 Ok(pending_tx) => {
-                    let tx_hash = *pending_tx.tx_hash();
+                    let tx_hash = pending_tx.tx_hash();
                     let result = format!("✅ Tx sent on Gnosis!\nHash: {:?}\nView: https://gnosisscan.io/tx/{:?}", tx_hash, tx_hash);
                     tracing::info!("Transaction sent: {:?}", tx_hash);
                     set_send_tx_result.set(Some(result));
@@ -1174,7 +1182,7 @@ fn DemoSection(
     };
 
     view! {
-        <Show when=move || state.is_connected()>
+        <Show when=move || status.get() == ConnectionStatus::Connected>
             <div
                 class="rounded-2xl p-8 shadow-lg max-w-md w-full space-y-6 mt-6"
                 style=move || format!(
@@ -1196,7 +1204,7 @@ fn DemoSection(
                         // Avatar with emoji fallback
                         {move || {
                             let avatar_url: Option<String> = ens_avatar_state.data().get();
-                            let addr = state.address.get();
+                            let addr = address.get();
 
                             if let Some(ref url) = avatar_url {
                                 // Handle IPFS URLs by converting to gateway
@@ -1259,7 +1267,7 @@ fn DemoSection(
                                 class="text-sm font-mono opacity-70"
                                 style=move || format!("color: {};", text_color.run(()))
                             >
-                                {move || state.address.get().map(|addr| {
+                                {move || address.get().map(|addr| {
                                     let addr_str = format!("{:?}", addr);
                                     format!("{}...{}", &addr_str[..6], &addr_str[addr_str.len()-4..])
                                 }).unwrap_or_default()}
@@ -1270,7 +1278,7 @@ fn DemoSection(
                                 class="text-xs opacity-50"
                                 style=move || format!("color: {};", text_color.run(()))
                             >
-                                {move || state.chain.get().map(|c| format!("Chain: {:?}", c)).unwrap_or_default()}
+                                {move || chain.get().map(|c| format!("Chain: {:?}", c)).unwrap_or_default()}
                             </p>
                         </div>
                     </div>
@@ -1299,7 +1307,7 @@ fn DemoSection(
                             class="px-4 py-2 rounded-lg font-medium text-sm"
                             style="background: var(--nk-colors-accentColor); color: var(--nk-colors-accentColorForeground);"
                             on:click=handle_personal_sign
-                            disabled=move || state.is_connecting()
+                            disabled=move || status.get() == ConnectionStatus::Connecting
                         >
                             "Sign Message (personal_sign)"
                         </button>
@@ -1321,7 +1329,7 @@ fn DemoSection(
                             class="px-4 py-2 rounded-lg font-medium text-sm"
                             style="background: var(--nk-colors-accentColor); color: var(--nk-colors-accentColorForeground);"
                             on:click=handle_typed_sign
-                            disabled=move || state.is_connecting()
+                            disabled=move || status.get() == ConnectionStatus::Connecting
                         >
                             "Sign Typed Data (EIP-712)"
                         </button>
@@ -1353,7 +1361,7 @@ fn DemoSection(
                             class="px-4 py-2 rounded-lg font-medium text-sm"
                             style="background: var(--nk-colors-accentColor); color: var(--nk-colors-accentColorForeground);"
                             on:click=handle_fetch_my_balance
-                            disabled=move || state.is_connecting()
+                            disabled=move || status.get() == ConnectionStatus::Connecting
                         >
                             "Get My Balance"
                         </button>
@@ -1375,7 +1383,7 @@ fn DemoSection(
                             class="px-4 py-2 rounded-lg font-medium text-sm"
                             style="background: var(--nk-colors-accentColor); color: var(--nk-colors-accentColorForeground);"
                             on:click=handle_fetch_vitalik_balance
-                            disabled=move || state.is_connecting()
+                            disabled=move || status.get() == ConnectionStatus::Connecting
                         >
                             "Get vitalik.eth Balance"
                         </button>
@@ -1397,7 +1405,7 @@ fn DemoSection(
                             class="px-4 py-2 rounded-lg font-medium text-sm"
                             style="background: var(--nk-colors-accentColor); color: var(--nk-colors-accentColorForeground);"
                             on:click=handle_fetch_block_number
-                            disabled=move || state.is_connecting()
+                            disabled=move || status.get() == ConnectionStatus::Connecting
                         >
                             "Get Current Block Number"
                         </button>
@@ -1419,7 +1427,7 @@ fn DemoSection(
                             class="px-4 py-2 rounded-lg font-medium text-sm"
                             style="background: var(--nk-colors-accentColor); color: var(--nk-colors-accentColorForeground);"
                             on:click=handle_send_transaction
-                            disabled=move || state.is_connecting()
+                            disabled=move || status.get() == ConnectionStatus::Connecting
                         >
                             "Send 0.00001 xDAI on Gnosis Chain"
                         </button>
