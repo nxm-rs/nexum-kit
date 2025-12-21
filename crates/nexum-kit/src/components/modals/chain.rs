@@ -4,7 +4,7 @@ use leptos::task::spawn_local;
 use crate::components::primitives::{Dialog, Text, BoxFontWeight};
 use crate::state::modal::{use_modal_state, ModalType};
 use crate::state::account::account_state;
-use crate::provider::Eip1193Transport;
+use alloy_eip1193::Eip1193Transport;
 use crate::config::NexumKitConfig;
 use alloy_chains::NamedChain;
 

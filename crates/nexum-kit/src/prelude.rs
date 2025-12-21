@@ -15,4 +15,4 @@ pub use leptos::prelude::*;
 pub use std::collections::HashMap;
 
 #[cfg(target_arch = "wasm32")]
-pub use crate::provider::Eip1193Signer;
+pub use alloy_eip1193::Eip1193Signer;

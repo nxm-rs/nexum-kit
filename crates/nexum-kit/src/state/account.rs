@@ -9,7 +9,7 @@ use leptos::prelude::*;
 
 use crate::account::AccountConnector;
 use crate::config::{AccountError, Storage, storage_keys};
-use crate::provider::{CacheLayer, DeduplicationProviderLayer};
+use lattice_core::provider::{CacheLayer, DeduplicationProviderLayer};
 
 /// Connection status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

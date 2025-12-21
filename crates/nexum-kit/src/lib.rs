@@ -20,7 +20,6 @@
 pub mod components;
 pub mod config;
 pub mod context;
-pub mod provider;
 pub mod query;
 pub mod state;
 pub mod theme;
@@ -87,13 +86,12 @@ pub use query::{
     query,
 };
 
-pub use provider::{
+// EIP-1193 re-exports
+pub use alloy_eip1193::{
     Eip1193Transport,
+    Eip1193Signer,
     ChainConfig as Eip1193ChainConfig,
 };
-
-#[cfg(target_arch = "wasm32")]
-pub use provider::Eip1193Signer;
 
 // Config re-exports
 pub use config::{
