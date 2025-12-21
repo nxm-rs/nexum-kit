@@ -23,23 +23,31 @@ use lattice_query::{QueryError, QueryState, QueryStateExt};
 ///     </button>
 /// }
 /// ```
-#[derive(Clone, Copy)]
 pub struct LeptosQueryState<T: Clone + Send + Sync + 'static> {
     /// The current data (may be stale during refetch).
-    data_signal: RwSignal<Option<T>>,
+    data: RwSignal<Option<T>>,
 
     /// Whether a fetch is currently in progress.
-    is_fetching_signal: RwSignal<bool>,
+    is_fetching: RwSignal<bool>,
 
     /// Whether the data is stale (background refetch triggered).
-    is_stale_signal: RwSignal<bool>,
+    is_stale: RwSignal<bool>,
 
     /// Last error, if any.
-    error_signal: RwSignal<Option<QueryError>>,
+    error: RwSignal<Option<QueryError>>,
 
     /// Callback to manually trigger a refetch.
     refetch_callback: StoredValue<Callback<()>>,
 }
+
+// Manual Clone/Copy impls to avoid requiring T: Copy
+impl<T: Clone + Send + Sync + 'static> Clone for LeptosQueryState<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T: Clone + Send + Sync + 'static> Copy for LeptosQueryState<T> {}
 
 impl<T: Clone + Send + Sync + 'static> LeptosQueryState<T> {
     /// Create a new LeptosQueryState with the given signals.
@@ -51,32 +59,12 @@ impl<T: Clone + Send + Sync + 'static> LeptosQueryState<T> {
         refetch: Callback<()>,
     ) -> Self {
         Self {
-            data_signal: data,
-            is_fetching_signal: is_fetching,
-            is_stale_signal: is_stale,
-            error_signal: error,
+            data,
+            is_fetching,
+            is_stale,
+            error,
             refetch_callback: StoredValue::new(refetch),
         }
-    }
-
-    /// Get the data signal for direct access.
-    pub fn data_signal(&self) -> RwSignal<Option<T>> {
-        self.data_signal
-    }
-
-    /// Get the is_fetching signal for direct access.
-    pub fn is_fetching_signal(&self) -> RwSignal<bool> {
-        self.is_fetching_signal
-    }
-
-    /// Get the is_stale signal for direct access.
-    pub fn is_stale_signal(&self) -> RwSignal<bool> {
-        self.is_stale_signal
-    }
-
-    /// Get the error signal for direct access.
-    pub fn error_signal(&self) -> RwSignal<Option<QueryError>> {
-        self.error_signal
     }
 }
 
@@ -86,19 +74,19 @@ impl<T: Clone + Send + Sync + 'static> QueryState<T> for LeptosQueryState<T> {
     type Error = Signal<Option<QueryError>>;
 
     fn data(&self) -> Self::Data {
-        self.data_signal.into()
+        self.data.into()
     }
 
     fn is_fetching(&self) -> Self::Bool {
-        self.is_fetching_signal.into()
+        self.is_fetching.into()
     }
 
     fn is_stale(&self) -> Self::Bool {
-        self.is_stale_signal.into()
+        self.is_stale.into()
     }
 
     fn error(&self) -> Self::Error {
-        self.error_signal.into()
+        self.error.into()
     }
 
     fn refetch(&self) {
@@ -108,14 +96,14 @@ impl<T: Clone + Send + Sync + 'static> QueryState<T> for LeptosQueryState<T> {
 
 impl<T: Clone + Send + Sync + 'static> QueryStateExt<T> for LeptosQueryState<T> {
     fn has_data(&self) -> bool {
-        self.data_signal.get().is_some()
+        self.data.get().is_some()
     }
 
     fn is_loading(&self) -> bool {
-        self.is_fetching_signal.get() && self.data_signal.get().is_none()
+        self.is_fetching.get() && self.data.get().is_none()
     }
 
     fn has_error(&self) -> bool {
-        self.error_signal.get().is_some()
+        self.error.get().is_some()
     }
 }

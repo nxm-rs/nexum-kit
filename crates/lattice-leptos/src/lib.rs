@@ -1,39 +1,58 @@
 //! Leptos bindings for lattice - reactive Ethereum data access.
 //!
-//! This crate provides Leptos-specific implementations of the lattice-query
-//! traits, enabling reactive Ethereum applications with automatic caching
-//! and stale-while-revalidate semantics.
+//! This crate provides Leptos-specific implementations for building reactive
+//! Ethereum applications with automatic caching and stale-while-revalidate semantics.
+//!
+//! # Usage
+//!
+//! ```text
+//! LatticeProvider    // Wallet state + query cache
+//!   └── App          // Your application
+//! ```
 //!
 //! # Key Components
 //!
+//! - [`provider::LatticeProvider`]: Core wallet state and query cache provider
 //! - [`query`]: Create a cached query with reactive signals
-//! - [`LeptosQueryState`]: Leptos implementation of `QueryState`
-//! - [`provide_query_cache`]: Set up the cache in Leptos context
+//! - [`LeptosQueryState`]: Reactive query result type
+//! - [`context`]: Context functions (balance, ens_name, etc.)
 //!
 //! # Example
 //!
 //! ```rust,ignore
-//! use lattice_leptos::{query, LeptosQueryState, provide_query_cache};
-//! use lattice_query::{QueryCache, QueryOptions, QueryStateExt};
+//! use lattice_leptos::provider::{LatticeProvider, LatticeConfig, ChainConfig};
+//! use lattice_leptos::context::{balance, ens_name};
 //!
-//! // In your root component
-//! provide_query_cache::<MyQueryKey>();
+//! #[component]
+//! fn App() -> impl IntoView {
+//!     let config = LatticeConfig::builder()
+//!         .chain(ChainConfig::mainnet())
+//!         .auto_reconnect(true)
+//!         .build();
 //!
-//! // Create a query
-//! let balance: LeptosQueryState<U256> = query(
-//!     move || Some(MyQueryKey::Balance { address: addr.get()? }),
-//!     move |key| async move { fetch_balance(key).await },
-//!     QueryOptions::volatile(),
-//! );
+//!     view! {
+//!         <LatticeProvider config=config>
+//!             <MyApp />
+//!         </LatticeProvider>
+//!     }
+//! }
 //!
-//! view! {
-//!     <Show when=move || balance.is_loading()>
-//!         "Loading..."
-//!     </Show>
-//!     {move || balance.data().get().map(|b| format!("{} ETH", b))}
+//! #[component]
+//! fn MyApp() -> impl IntoView {
+//!     let state = lattice_state();
+//!     let bal = balance(state.address.into());
+//!
+//!     view! {
+//!         <Show when=move || bal.is_loading()>
+//!             "Loading..."
+//!         </Show>
+//!         {move || bal.data().get().map(|b| format!("{} ETH", b))}
+//!     }
 //! }
 //! ```
 
+pub mod context;
+mod provider;
 mod state;
 
 use std::future::Future;
@@ -45,8 +64,29 @@ use lattice_query::{QueryCache, QueryError, QueryKey, QueryOptions, MemoryStorag
 
 pub use state::LeptosQueryState;
 
+// Re-export provider types (Leptos-specific)
+pub use provider::{
+    LatticeProvider, LatticeState,
+    lattice_state, try_lattice_state,
+    lattice_config, lattice_config_stored,
+    eth_query_cache,
+};
+
+// Re-export core types from lattice-core
+pub use lattice_core::{
+    LatticeConfig, LatticeConfigBuilder, ChainConfig,
+    ConnectionStatus, LatticeError, AccountState,
+};
+
 // Re-export core types for convenience
-pub use lattice_core::{LatticeAdapter, Provider, Address, Chain, U256};
+pub use lattice_core::{LatticeAdapter, Provider, Address, Chain, U256, DynProvider};
+pub use lattice_core::{ContractCallArgs, RawContractCallArgs};
+pub use lattice_core::queries::{
+    EthQuery, BalanceQuery, BlockNumberQuery, GasPriceQuery, TransactionCountQuery,
+    EnsNameQuery, EnsAddressQuery, EnsAvatarQuery,
+    ReadContractQuery, ReadContractRawQuery,
+    TransactionQuery, TransactionReceiptQuery,
+};
 pub use lattice_query::{
     CacheEntry, CacheStorage, QueryError as LatticeQueryError,
     QueryKey as LatticeQueryKey, QueryOptions as LatticeQueryOptions,
@@ -56,26 +96,16 @@ pub use lattice_query::{
 /// Type alias for the default Leptos query cache.
 pub type LeptosQueryCache<K> = QueryCache<K, MemoryStorage<K>>;
 
-/// Get the QueryCache from Leptos context.
+/// Get a generic QueryCache from Leptos context.
 ///
-/// Panics if no cache has been provided via `provide_query_cache`.
+/// For the Ethereum-specific cache, use `eth_query_cache()` instead.
 pub fn query_cache<K: QueryKey>() -> LeptosQueryCache<K> {
     expect_context::<LeptosQueryCache<K>>()
 }
 
-/// Provide a QueryCache to the Leptos context.
+/// Provide a generic QueryCache to the Leptos context.
 ///
-/// Call this in your root component to make the cache available to all queries.
-///
-/// # Example
-///
-/// ```rust,ignore
-/// #[component]
-/// fn App() -> impl IntoView {
-///     provide_query_cache::<MyQueryKey>();
-///     // ...
-/// }
-/// ```
+/// For Ethereum applications, use `QueryCacheProvider` instead.
 pub fn provide_query_cache<K: QueryKey>() -> LeptosQueryCache<K> {
     let cache = QueryCache::new();
     provide_context(cache.clone());
@@ -104,9 +134,9 @@ pub fn provide_query_cache<K: QueryKey>() -> LeptosQueryCache<K> {
 ///
 /// ```rust,ignore
 /// let balance = query(
-///     move || Some(MyKey::Balance { address: addr.get()? }),
+///     move || Some(EthQueryKey::Balance { chain_id: 1, address: addr.get()? }),
 ///     move |key| async move {
-///         let MyKey::Balance { address } = key else { unreachable!() };
+///         let EthQueryKey::Balance { address, .. } = key else { unreachable!() };
 ///         provider.get_balance(address).await.map_err(QueryError::rpc)
 ///     },
 ///     QueryOptions::volatile(),
@@ -234,4 +264,129 @@ where
     });
 
     LeptosQueryState::new(data, is_fetching, is_stale, error, refetch)
+}
+
+/// Create a cached Ethereum query using the core query structs.
+///
+/// This is the recommended way to create Ethereum queries. It uses the
+/// [`EthQuery`] trait implementations from `lattice-core` which provide:
+/// - Standardized cache keys
+/// - Correct query options
+/// - Type-safe fetch implementation
+///
+/// # Arguments
+///
+/// * `q` - The query struct (e.g., `BalanceQuery`, `BlockNumberQuery`)
+/// * `args` - Signal containing the query arguments, or `None` to disable
+///
+/// # Returns
+///
+/// A [`LeptosQueryState`] with the query result.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// use lattice_leptos::{eth_query, BalanceQuery};
+///
+/// let address = Signal::derive(move || state.address.get());
+/// let balance = eth_query(BalanceQuery, address);
+///
+/// view! {
+///     {move || balance.data().get().map(|b| format!("{} ETH", b))}
+/// }
+/// ```
+pub fn eth_query<Q>(
+    q: Q,
+    args: Signal<Option<Q::Args>>,
+) -> LeptosQueryState<Q::Output>
+where
+    Q: EthQuery,
+{
+    use lattice_core::EthQueryKey;
+
+    let state = lattice_state();
+    let query_stored = StoredValue::new(q);
+
+    query(
+        move || {
+            let args = args.get()?;
+            let chain = state.chain.get();
+            let chain_id = chain.map(|c| c.id()).unwrap_or(1);
+            let q = query_stored.get_value();
+            Some(q.key(&args, chain_id))
+        },
+        move |_key: EthQueryKey| {
+            let provider = state.provider.get_untracked();
+            let args = args.get_untracked();
+            let q = query_stored.get_value();
+
+            async move {
+                let args = args.ok_or(QueryError::InvalidKey)?;
+                let provider = provider.ok_or(QueryError::NotConnected)?;
+                q.fetch(args, provider).await
+            }
+        },
+        query_stored.get_value().options(),
+    )
+}
+
+/// Create a cached Ethereum query that doesn't require a connected wallet.
+///
+/// Use this for queries like ENS that create their own provider internally
+/// and don't depend on the user's wallet connection.
+///
+/// # Arguments
+///
+/// * `q` - The query struct (e.g., `EnsNameQuery`, `EnsAddressQuery`)
+/// * `args` - Signal containing the query arguments, or `None` to disable
+///
+/// # Returns
+///
+/// A [`LeptosQueryState`] with the query result.
+///
+/// # Example
+///
+/// ```rust,ignore
+/// use lattice_leptos::{eth_query_global, EnsNameQuery};
+///
+/// let address = Signal::derive(move || Some(my_address));
+/// let ens = eth_query_global(EnsNameQuery::default(), address);
+/// ```
+pub fn eth_query_global<Q>(
+    q: Q,
+    args: Signal<Option<Q::Args>>,
+) -> LeptosQueryState<Q::Output>
+where
+    Q: EthQuery,
+{
+    use lattice_core::EthQueryKey;
+    use alloy::providers::ProviderBuilder;
+
+    let query_stored = StoredValue::new(q);
+
+    query(
+        move || {
+            let args = args.get()?;
+            // Global queries don't depend on chain (e.g., ENS is always mainnet)
+            let q = query_stored.get_value();
+            Some(q.key(&args, 1))
+        },
+        move |_key: EthQueryKey| {
+            let args = args.get_untracked();
+            let q = query_stored.get_value();
+
+            async move {
+                let args = args.ok_or(QueryError::InvalidKey)?;
+                // Create a minimal provider for type satisfaction.
+                // Queries like ENS create their own internal provider anyway.
+                let provider = ProviderBuilder::new()
+                    .connect("https://eth.llamarpc.com")
+                    .await
+                    .map_err(|e| QueryError::Rpc(e.to_string()))?
+                    .erased();
+                q.fetch(args, provider).await
+            }
+        },
+        query_stored.get_value().options(),
+    )
 }
