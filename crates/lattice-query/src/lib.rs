@@ -7,27 +7,38 @@
 //!
 //! - **Stale-while-revalidate**: Return cached data immediately while fetching fresh data
 //! - **Request deduplication**: Multiple callers for the same key share a single request
-//! - **Flexible invalidation**: Invalidate by key, pattern, chain ID, or address
+//! - **Flexible invalidation**: Invalidate by key or predicate
 //! - **Framework-agnostic**: Use with any async runtime (Leptos, Dioxus, Yew, native)
+//! - **Domain-agnostic**: Define your own key types - no Ethereum dependency
 //!
 //! # Example
 //!
-//! ```rust,ignore
-//! use lattice_query::{QueryCache, QueryKey, QueryOptions};
+//! ```rust
+//! use lattice_query::{QueryCache, QueryOptions};
 //!
-//! let cache = QueryCache::new();
+//! // Define your domain-specific keys
+//! #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+//! enum MyKey {
+//!     User(u64),
+//!     Post { id: u64, include_comments: bool },
+//! }
 //!
-//! // Check cache
-//! if let Some(entry) = cache.get::<u64>(&key) {
+//! // Create a cache
+//! let cache: QueryCache<MyKey> = QueryCache::new();
+//!
+//! // Cache some data
+//! cache.set(MyKey::User(1), "Alice".to_string(), &QueryOptions::default());
+//!
+//! // Retrieve from cache
+//! if let Some(entry) = cache.get::<String>(&MyKey::User(1)) {
 //!     if entry.is_stale() {
 //!         // Trigger background refetch
 //!     }
-//!     return entry.data;
+//!     println!("Got: {}", entry.data);
 //! }
 //!
-//! // Fetch and cache
-//! let data = fetch_data().await?;
-//! cache.set(key, data, &QueryOptions::volatile());
+//! // Invalidate matching keys
+//! cache.invalidate_matching(|key| matches!(key, MyKey::User(_)));
 //! ```
 
 mod cache;

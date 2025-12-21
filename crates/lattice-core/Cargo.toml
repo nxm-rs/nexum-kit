@@ -1,0 +1,18 @@
+[package]
+name = "lattice-core"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license = "AGPL-3.0-or-later"
+repository.workspace = true
+homepage.workspace = true
+description = "Framework-agnostic Ethereum data access - adapter trait for alloy"
+keywords = ["ethereum", "web3", "blockchain", "alloy", "wasm"]
+categories = ["asynchronous", "web-programming"]
+
+[dependencies]
+alloy.workspace = true
+alloy-chains = "0.2"
+
+[lib]
+crate-type = ["rlib"]

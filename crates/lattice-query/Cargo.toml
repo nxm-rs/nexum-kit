@@ -11,7 +11,6 @@ keywords = ["cache", "query", "async", "ethereum", "wasm"]
 categories = ["caching", "asynchronous"]
 
 [dependencies]
-alloy-primitives.workspace = true
 web-time = "1"
 tracing.workspace = true
 thiserror = "2"

@@ -1,78 +1,28 @@
-//! Query key types for cache identification.
+//! Query key trait for cache identification.
 
-use alloy_primitives::Address;
+use std::fmt::Debug;
+use std::hash::Hash;
 
-/// Unique identifier for a cached query.
+/// Trait for query cache keys.
 ///
-/// Each query type has its own key variant with the parameters
-/// that uniquely identify the query.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum QueryKey {
-    /// Balance for an address on a specific chain.
-    Balance {
-        /// Chain ID where the balance is queried.
-        chain_id: u64,
-        /// Address to query balance for.
-        address: Address,
-    },
+/// Implement this trait for your domain-specific query identifiers.
+/// The cache uses the key for lookups, so it must be hashable and comparable.
+///
+/// # Example
+///
+/// Any type implementing the required traits automatically implements `QueryKey`:
+///
+/// ```rust
+/// // This type automatically implements QueryKey via the blanket impl
+/// #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+/// enum MyQueryKey {
+///     UserProfile { user_id: u64 },
+///     PostList { page: u32 },
+/// }
+///
+/// // No manual impl needed - the blanket impl covers it!
+/// ```
+pub trait QueryKey: Clone + Debug + PartialEq + Eq + Hash + Send + Sync + 'static {}
 
-    /// ENS name for an address (always mainnet).
-    EnsName {
-        /// Address to resolve ENS name for.
-        address: Address,
-    },
-
-    /// ENS avatar URL for an address.
-    EnsAvatar {
-        /// Address to resolve ENS avatar for.
-        address: Address,
-    },
-
-    /// ENS address resolution (name to address).
-    EnsAddress {
-        /// ENS name to resolve.
-        name: String,
-    },
-
-    /// Block number for a chain.
-    BlockNumber {
-        /// Chain ID to query block number for.
-        chain_id: u64,
-    },
-
-    /// Custom query with string key.
-    ///
-    /// Use this for application-specific queries.
-    Custom(String),
-}
-
-impl QueryKey {
-    /// Check if this query is chain-specific.
-    ///
-    /// Chain-specific queries should be invalidated on chain switch.
-    pub fn is_chain_specific(&self) -> bool {
-        matches!(
-            self,
-            QueryKey::Balance { .. } | QueryKey::BlockNumber { .. }
-        )
-    }
-
-    /// Get the chain ID if this is a chain-specific query.
-    pub fn chain_id(&self) -> Option<u64> {
-        match self {
-            QueryKey::Balance { chain_id, .. } => Some(*chain_id),
-            QueryKey::BlockNumber { chain_id } => Some(*chain_id),
-            _ => None,
-        }
-    }
-
-    /// Check if this query is address-specific.
-    pub fn address(&self) -> Option<Address> {
-        match self {
-            QueryKey::Balance { address, .. } => Some(*address),
-            QueryKey::EnsName { address } => Some(*address),
-            QueryKey::EnsAvatar { address } => Some(*address),
-            _ => None,
-        }
-    }
-}
+// Blanket implementation for any type that satisfies the bounds
+impl<T> QueryKey for T where T: Clone + Debug + PartialEq + Eq + Hash + Send + Sync + 'static {}
