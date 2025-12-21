@@ -15,6 +15,7 @@ use nexum_kit::{MetaMaskConnector};
 use alloy::signers::Signer;
 use alloy::dyn_abi::eip712::TypedData;
 use alloy::primitives::Address;
+use alloy::providers::Provider;
 use alloy_eip1193::prelude::*;
 
 const LOG_LEVEL_STORAGE_KEY: &str = "nexum_kit_log_level";
