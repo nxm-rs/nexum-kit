@@ -46,11 +46,16 @@ pub use theme::{
 
 // Context functions (idiomatic Rust API)
 pub use context::{
-    balance,
-    balance_on_chain,
-    ens_name,
-    ens_address,
-    ens_avatar,
+    // Account state
+    account, address, chain, chain_id,
+    is_connected, is_connecting, is_reconnecting,
+    connection_status,
+    // Query functions
+    balance, block_number, gas_price, transaction_count,
+    transaction, transaction_receipt,
+    read_contract, read_contract_raw,
+    // ENS
+    ens_name, ens_address, ens_avatar,
 };
 
 pub use state::{

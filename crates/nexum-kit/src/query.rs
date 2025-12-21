@@ -34,19 +34,24 @@
 use leptos::prelude::*;
 
 // Re-export from lattice-core (Ethereum-specific types)
-pub use lattice_core::{EthQueryKey, EthQueryCacheExt, EthQueryCache};
+pub use lattice_core::{EthQueryCacheExt, EthQueryCache, EthQueryKey};
 
 // Re-export from lattice-query (framework-agnostic cache)
 pub use lattice_query::{CacheEntry, QueryCache, QueryError, QueryKey, QueryOptions};
 
 // Re-export from lattice-leptos (Leptos bindings)
-pub use lattice_leptos::{query, LeptosQueryState, QueryState, QueryStateExt};
+pub use lattice_leptos::{
+    query, eth_query, eth_query_global,
+    LeptosQueryState, QueryState, QueryStateExt,
+    eth_query_cache,
+};
 
 /// Get the Ethereum QueryCache from context.
 ///
+/// Alias for `eth_query_cache()` from lattice-leptos.
 /// Panics if no cache has been provided via `provide_query_cache`.
 pub fn query_cache() -> EthQueryCache {
-    expect_context::<EthQueryCache>()
+    eth_query_cache()
 }
 
 /// Provide Ethereum QueryCache to the context.

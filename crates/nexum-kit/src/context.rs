@@ -1,7 +1,7 @@
 //! Context functions for idiomatic Rust API.
 //!
-//! This module provides context functions that replace the old React-style `use_*` hooks.
-//! These functions use the QueryCache for efficient caching and deduplication.
+//! This module re-exports context functions from `lattice-leptos` and provides
+//! NexumKit-specific convenience functions.
 //!
 //! # Naming Convention
 //!
@@ -35,8 +35,16 @@
 //! }
 //! ```
 
-mod balance;
-mod ens;
-
-pub use balance::{balance, balance_on_chain};
-pub use ens::{ens_name, ens_address, ens_avatar};
+// Re-export all context functions from lattice-leptos
+pub use lattice_leptos::context::{
+    // Account state
+    account, address, chain, chain_id,
+    is_connected, is_connecting, is_reconnecting,
+    connection_status,
+    // Query functions
+    balance, block_number, gas_price, transaction_count,
+    transaction, transaction_receipt,
+    read_contract, read_contract_raw,
+    // ENS
+    ens_name, ens_address, ens_avatar,
+};
