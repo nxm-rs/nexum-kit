@@ -1,54 +1,14 @@
 //! QueryCache implementation for caching async query results.
 
-use std::any::Any;
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
 use crate::entry::CacheEntry;
 use crate::error::QueryError;
 use crate::key::QueryKey;
+use crate::memory::MemoryStorage;
 use crate::options::QueryOptions;
-
-/// Thread-safe cache entry wrapper.
-/// We use Box<dyn Any + Send + Sync> for type-erased storage.
-type CacheValue = Box<dyn Any + Send + Sync>;
-
-/// Central query cache manager.
-///
-/// Manages all cached queries with stale-while-revalidate semantics.
-/// Generic over the key type `K` which must implement `QueryKey`.
-///
-/// The cache is thread-safe (Send + Sync) for use across async boundaries.
-///
-/// # Example
-///
-/// ```rust
-/// use lattice_query::{QueryCache, QueryOptions};
-///
-/// #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-/// enum MyKey {
-///     User(u64),
-///     Post(u64),
-/// }
-///
-/// let cache: QueryCache<MyKey> = QueryCache::new();
-/// cache.set(MyKey::User(1), "Alice".to_string(), &QueryOptions::default());
-///
-/// if let Some(entry) = cache.get::<String>(&MyKey::User(1)) {
-///     println!("Got: {}", entry.data);
-/// }
-/// ```
-#[derive(Clone)]
-pub struct QueryCache<K: QueryKey> {
-    /// The cache store (type-erased for flexibility).
-    cache: Arc<RwLock<HashMap<K, CacheValue>>>,
-
-    /// Track in-flight requests for deduplication.
-    in_flight: Arc<RwLock<HashMap<K, InFlightState>>>,
-
-    /// Default options for queries.
-    default_options: QueryOptions,
-}
+use crate::storage::CacheStorage;
 
 /// State of an in-flight request.
 #[derive(Clone, Debug, Default)]
@@ -57,29 +17,91 @@ struct InFlightState {
     subscriber_count: usize,
 }
 
-impl<K: QueryKey> Default for QueryCache<K> {
+/// Central query cache manager.
+///
+/// Manages all cached queries with stale-while-revalidate semantics.
+/// Generic over:
+/// - `K`: The query key type (must implement `QueryKey`)
+/// - `S`: The storage backend (must implement `CacheStorage<K>`)
+///
+/// The cache handles request deduplication via in-flight tracking,
+/// while the actual data storage is delegated to the storage backend.
+///
+/// # Example
+///
+/// ```rust
+/// use lattice_query::{QueryCache, QueryOptions, MemoryStorage};
+///
+/// #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+/// enum MyKey {
+///     User(u64),
+///     Post(u64),
+/// }
+///
+/// // Default: uses MemoryStorage
+/// let cache: QueryCache<MyKey> = QueryCache::new();
+/// cache.set(MyKey::User(1), "Alice".to_string(), &QueryOptions::default());
+///
+/// if let Some(entry) = cache.get::<String>(&MyKey::User(1)) {
+///     println!("Got: {}", entry.data);
+/// }
+/// ```
+#[derive(Clone)]
+pub struct QueryCache<K: QueryKey, S: CacheStorage<K> = MemoryStorage<K>> {
+    /// The storage backend.
+    storage: S,
+
+    /// Track in-flight requests for deduplication.
+    in_flight: Arc<RwLock<HashMap<K, InFlightState>>>,
+
+    /// Default options for queries.
+    default_options: QueryOptions,
+}
+
+impl<K: QueryKey> Default for QueryCache<K, MemoryStorage<K>> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<K: QueryKey> QueryCache<K> {
-    /// Create a new QueryCache.
+impl<K: QueryKey> QueryCache<K, MemoryStorage<K>> {
+    /// Create a new QueryCache with in-memory storage.
     pub fn new() -> Self {
-        Self {
-            cache: Arc::new(RwLock::new(HashMap::new())),
-            in_flight: Arc::new(RwLock::new(HashMap::new())),
-            default_options: QueryOptions::default(),
-        }
+        Self::with_storage(MemoryStorage::new())
     }
 
     /// Create a new QueryCache with custom default options.
     pub fn with_options(options: QueryOptions) -> Self {
         Self {
-            cache: Arc::new(RwLock::new(HashMap::new())),
+            storage: MemoryStorage::new(),
             in_flight: Arc::new(RwLock::new(HashMap::new())),
             default_options: options,
         }
+    }
+}
+
+impl<K: QueryKey, S: CacheStorage<K>> QueryCache<K, S> {
+    /// Create a new QueryCache with a custom storage backend.
+    pub fn with_storage(storage: S) -> Self {
+        Self {
+            storage,
+            in_flight: Arc::new(RwLock::new(HashMap::new())),
+            default_options: QueryOptions::default(),
+        }
+    }
+
+    /// Create a new QueryCache with custom storage and options.
+    pub fn with_storage_and_options(storage: S, options: QueryOptions) -> Self {
+        Self {
+            storage,
+            in_flight: Arc::new(RwLock::new(HashMap::new())),
+            default_options: options,
+        }
+    }
+
+    /// Get the storage backend.
+    pub fn storage(&self) -> &S {
+        &self.storage
     }
 
     /// Get the default options.
@@ -89,26 +111,17 @@ impl<K: QueryKey> QueryCache<K> {
 
     /// Get cached data if available and not expired.
     pub fn get<T: Clone + Send + Sync + 'static>(&self, key: &K) -> Option<CacheEntry<T>> {
-        let cache = self.cache.read().ok()?;
-        let entry = cache
-            .get(key)
-            .and_then(|entry| entry.downcast_ref::<CacheEntry<T>>());
+        let entry = self.storage.get::<T>(key)?;
 
-        match entry {
-            Some(entry) if entry.is_expired() => {
-                tracing::debug!(target: "lattice_query::cache", ?key, "cache expired");
-                None
-            }
-            Some(entry) => {
-                let stale = entry.is_stale();
-                tracing::debug!(target: "lattice_query::cache", ?key, stale, "cache hit");
-                Some(entry.clone())
-            }
-            None => {
-                tracing::debug!(target: "lattice_query::cache", ?key, "cache miss");
-                None
-            }
+        if entry.is_expired() {
+            tracing::debug!(target: "lattice_query::cache", ?key, "cache expired");
+            self.storage.remove(key);
+            return None;
         }
+
+        let stale = entry.is_stale();
+        tracing::debug!(target: "lattice_query::cache", ?key, stale, "cache hit");
+        Some(entry)
     }
 
     /// Set cached data.
@@ -126,25 +139,18 @@ impl<K: QueryKey> QueryCache<K> {
             "cache set"
         );
         let entry = CacheEntry::new(data, options);
-        if let Ok(mut cache) = self.cache.write() {
-            cache.insert(key, Box::new(entry) as CacheValue);
-        }
+        self.storage.set(key, entry);
     }
 
     /// Check if a key exists in the cache (even if expired).
     pub fn contains(&self, key: &K) -> bool {
-        self.cache
-            .read()
-            .map(|c| c.contains_key(key))
-            .unwrap_or(false)
+        self.storage.contains(key)
     }
 
     /// Invalidate a specific query.
     pub fn invalidate(&self, key: &K) {
         tracing::debug!(target: "lattice_query::cache", ?key, "invalidate");
-        if let Ok(mut cache) = self.cache.write() {
-            cache.remove(key);
-        }
+        self.storage.remove(key);
     }
 
     /// Invalidate queries matching a predicate.
@@ -166,44 +172,35 @@ impl<K: QueryKey> QueryCache<K> {
     where
         F: Fn(&K) -> bool,
     {
-        if let Ok(mut cache) = self.cache.write() {
-            let keys_to_remove: Vec<_> = cache
-                .keys()
-                .filter(|k| predicate(k))
-                .cloned()
-                .collect();
+        let len_before = self.storage.len();
+        // Keep entries that DON'T match the predicate
+        self.storage.retain(|k| !predicate(k));
+        let removed = len_before - self.storage.len();
 
-            if !keys_to_remove.is_empty() {
-                tracing::debug!(
-                    target: "lattice_query::cache",
-                    count = keys_to_remove.len(),
-                    "invalidate matching"
-                );
-            }
-
-            for key in keys_to_remove {
-                cache.remove(&key);
-            }
+        if removed > 0 {
+            tracing::debug!(
+                target: "lattice_query::cache",
+                count = removed,
+                "invalidate matching"
+            );
         }
     }
 
     /// Clear the entire cache.
     pub fn clear(&self) {
-        if let Ok(mut cache) = self.cache.write() {
-            let count = cache.len();
-            cache.clear();
-            tracing::info!(target: "lattice_query::cache", count, "cache cleared");
-        }
+        let count = self.storage.len();
+        self.storage.clear();
+        tracing::info!(target: "lattice_query::cache", count, "cache cleared");
     }
 
     /// Get the number of cached entries.
     pub fn len(&self) -> usize {
-        self.cache.read().map(|c| c.len()).unwrap_or(0)
+        self.storage.len()
     }
 
     /// Check if the cache is empty.
     pub fn is_empty(&self) -> bool {
-        self.cache.read().map(|c| c.is_empty()).unwrap_or(true)
+        self.storage.is_empty()
     }
 
     /// Check if a request is already in flight for this key.

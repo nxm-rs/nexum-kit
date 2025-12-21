@@ -2,6 +2,7 @@
 members = [
   "crates/alloy-eip1193",
   "crates/lattice-core",
+  "crates/lattice-leptos",
   "crates/lattice-query",
   "crates/nexum-kit",
   "crates/nexum-button",

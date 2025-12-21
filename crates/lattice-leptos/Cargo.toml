@@ -1,0 +1,21 @@
+[package]
+name = "lattice-leptos"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license = "AGPL-3.0-or-later"
+repository.workspace = true
+homepage.workspace = true
+description = "Leptos bindings for lattice - reactive Ethereum data access"
+keywords = ["ethereum", "leptos", "reactive", "web3", "wasm"]
+categories = ["web-programming", "wasm"]
+
+[dependencies]
+lattice-core = { path = "../lattice-core" }
+lattice-query = { path = "../lattice-query" }
+leptos.workspace = true
+wasm-bindgen-futures = "0.4"
+tracing.workspace = true
+
+[lib]
+crate-type = ["rlib"]
