@@ -10,7 +10,7 @@ use crate::state::modal::provide_modal_state;
 use crate::state::account::{AccountState, provide_account_state};
 use crate::state::transaction::provide_transaction_store;
 use crate::config::{NexumKitConfig, storage_keys};
-use crate::query::provide_query_cache;
+use lattice_core::EthQueryCache;
 use crate::theme::{Theme, ThemeOptions};
 use crate::i18n::{Locale, provide_i18n};
 
@@ -53,7 +53,8 @@ pub fn NexumKitProvider<T: Theme + Clone + 'static>(
     provide_account_state(account_state);
 
     // Provide query cache
-    provide_query_cache();
+    let cache = EthQueryCache::new();
+    provide_context(cache);
 
     // Store config for use in effects
     let config_stored = StoredValue::new(config.clone());

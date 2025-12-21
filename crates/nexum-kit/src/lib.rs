@@ -20,7 +20,6 @@
 pub mod components;
 pub mod config;
 pub mod context;
-pub mod query;
 pub mod state;
 pub mod theme;
 pub mod account;
@@ -74,17 +73,8 @@ pub use i18n::{
 };
 
 // Query cache re-exports
-pub use query::{
-    QueryCache,
-    QueryKey,
-    QueryError,
-    QueryOptions,
-    QueryState,
-    CacheEntry,
-    query_cache,
-    provide_query_cache,
-    query,
-};
+pub use lattice_query::{QueryCache, QueryKey, QueryError, QueryOptions, CacheEntry};
+pub use lattice_leptos::{query, eth_query, eth_query_global, LeptosQueryState, QueryState, QueryStateExt, eth_query_cache};
 
 // EIP-1193 re-exports
 pub use alloy_eip1193::{

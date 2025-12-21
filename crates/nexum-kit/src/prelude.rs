@@ -10,7 +10,8 @@ pub use crate::context::{balance, ens_name, ens_address, ens_avatar};
 pub use crate::state::{account_state, AccountState, AccountProvider, ConnectionStatus, use_transaction_store, TransactionStatus};
 pub use crate::config::{NexumKitConfig, ChainConfig, chains};
 pub use crate::i18n::{use_i18n, Locale};
-pub use crate::query::{QueryState, QueryCache, QueryError, QueryOptions};
+pub use lattice_query::{QueryCache, QueryError, QueryOptions};
+pub use lattice_leptos::QueryState;
 pub use leptos::prelude::*;
 pub use std::collections::HashMap;
 
