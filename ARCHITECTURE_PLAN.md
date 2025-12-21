@@ -1,8 +1,8 @@
 # NexumKit Architecture Plan: State Management & Provider Design
 
-**Version:** 2.4
+**Version:** 2.5
 **Date:** 2025-12-21
-**Status:** Implementation Complete (Lattice Library Stack Complete)
+**Status:** Implementation Complete (State Consolidation Complete)
 
 ---
 
@@ -46,38 +46,68 @@ This document outlines the state management and provider architecture for NexumK
 
 ## Current State Analysis
 
-### What We Have Now
+### Architecture (After Consolidation)
+
+The state management is now properly layered across three crates:
 
 ```
-NexumKitProvider
-├── ModalState (RwSignal<ModalType>)
-├── ConnectionState
-│   ├── status: RwSignal<ConnectionStatus>
-│   ├── address: RwSignal<Option<Address>>
-│   ├── chain_id: RwSignal<Option<u64>>
-│   ├── connector_id: RwSignal<Option<String>>
-│   ├── provider: RwSignal<Option<EIP1193Provider>>
-│   └── transports: HashMap<u64, String>  // RPC URLs
-├── TransactionStore (localStorage-backed)
-└── i18n (Locale context)
+┌─────────────────────────────────────────────────────────────────┐
+│                         nexum-kit                               │
+│  ┌─────────────────────────────────────────────────────────┐   │
+│  │ NexumKitProvider                                         │   │
+│  │ ├── Creates LatticeState (wraps ConnectorState)          │   │
+│  │ ├── Configures RPC URLs from NexumKitConfig              │   │
+│  │ ├── Configures Storage for persistence                   │   │
+│  │ ├── Sets up auto-reconnect on mount                      │   │
+│  │ ├── ModalState (UI-specific)                             │   │
+│  │ ├── TransactionStore (UI-specific)                       │   │
+│  │ ├── Theme CSS injection                                  │   │
+│  │ └── i18n                                                 │   │
+│  └─────────────────────────────────────────────────────────┘   │
+│  UI Components: ConnectButton, ConnectModal, AccountModal, etc. │
+└─────────────────────────────────────────────────────────────────┘
+                              │
+                              ▼
+┌─────────────────────────────────────────────────────────────────┐
+│                       lattice-leptos                            │
+│  ┌─────────────────────────────────────────────────────────┐   │
+│  │ LatticeState (Leptos-specific reactive wrapper)          │   │
+│  │ ├── inner: Arc<ConnectorState>                           │   │
+│  │ ├── status: RwSignal<ConnectionStatus>                   │   │
+│  │ ├── address: RwSignal<Option<Address>>                   │   │
+│  │ ├── chain: RwSignal<Option<Chain>>                       │   │
+│  │ ├── provider: RwSignal<Option<DynProvider>>              │   │
+│  │ └── error: RwSignal<Option<LatticeError>>                │   │
+│  └─────────────────────────────────────────────────────────┘   │
+│  Context functions: lattice_state(), balance(), ens_name(), etc.│
+│  LeptosQueryState for reactive query results                    │
+└─────────────────────────────────────────────────────────────────┘
+                              │
+                              ▼
+┌─────────────────────────────────────────────────────────────────┐
+│                        lattice-core                             │
+│  ┌─────────────────────────────────────────────────────────┐   │
+│  │ ConnectorState (framework-agnostic, WASM-assumed)        │   │
+│  │ ├── status, address, chain, provider, error (internal)   │   │
+│  │ ├── connect(connector) / reconnect(connector)            │   │
+│  │ ├── disconnect()                                         │   │
+│  │ ├── subscribe(callback) for state change notifications   │   │
+│  │ ├── set_rpc_url_resolver(fn)                             │   │
+│  │ └── set_storage(Arc<dyn Storage>)                        │   │
+│  └─────────────────────────────────────────────────────────┘   │
+│  Connector trait, EthQuery trait, EthQueryKey, Storage trait    │
+└─────────────────────────────────────────────────────────────────┘
 ```
 
-### Current Strengths
+### Key Achievements
 
-1. **Clean signal-based reactivity** - Fine-grained updates
-2. **Context-based state sharing** - Components access state via functions
-3. **EIP-1193 event sync** - Auto-updates on account events
-4. **Transaction persistence** - localStorage integration
-5. **Theme CSS injection** - Dynamic theming
-
-### Current Weaknesses
-
-1. **No account persistence** - Must reconnect on page reload
-2. **Hard-coded chain info** - Adding chains requires code changes
-3. **Balance function creates redundant provider** - Doesn't use ConnectionState's provider
-4. **No error boundaries** - Errors not gracefully handled
-5. **Memory leaks** - Event listener closures are leaked
-6. **No auto-reconnect** - Must manually reconnect
+1. **Single Source of Truth** - `ConnectorState` in lattice-core owns all connection state
+2. **Framework-agnostic core** - `lattice-core` has no Leptos dependency
+3. **Reactive wrapper** - `LatticeState` syncs signals via `subscribe()` callback
+4. **No duplicate state** - nexum-kit uses `lattice_state()`, no `AccountState` copy
+5. **Auto-reconnect** - Persists connector ID, reconnects on page load
+6. **Query caching** - Stale-while-revalidate via lattice-query
+7. **ENS resolution** - Works without wallet connection (mainnet queries)
 
 ---
 
@@ -382,9 +412,9 @@ allowing other Rust frameworks (Dioxus, Yew, native) to use the same core.
 ```
 crates/
   lattice-query/    # Framework-agnostic query cache with trait-based storage
-  lattice-core/     # EthQuery trait + EthQueryKey + query implementations
-  lattice-leptos/   # Leptos bindings: LatticeProvider, eth_query(), context functions
-  nexum-kit/        # UI kit: ConnectButton, modals, NexumKitProvider
+  lattice-core/     # ConnectorState + Connector trait + EthQuery + Storage trait
+  lattice-leptos/   # LatticeState (reactive wrapper) + context functions
+  nexum-kit/        # UI kit: ConnectButton, modals, NexumKitProvider (no state duplication)
   alloy-eip1193/    # EIP-1193 provider for browser wallets
 ```
 
@@ -411,9 +441,9 @@ crates/
 
 **Crate Responsibilities:**
 - **lattice-query**: `QueryCache<K, S>`, `CacheStorage` trait, `MemoryStorage`, `QueryState` trait
-- **lattice-core**: `EthQuery` trait, `EthQueryKey`, all query structs, `ChainConfig`, `LatticeConfig`
-- **lattice-leptos**: `LatticeProvider`, `LatticeState`, `LeptosQueryState`, `query()`, `eth_query()`, context functions
-- **nexum-kit**: `NexumKitProvider`, `ConnectButton`, `ConnectModal`, `AccountModal`, `ChainModal`, connectors
+- **lattice-core**: `ConnectorState` (framework-agnostic state), `Connector` trait, `EthQuery` trait, `EthQueryKey`, `Storage` trait, `ConnectionStatus`
+- **lattice-leptos**: `LatticeState` (wraps `ConnectorState` with reactive signals), `LeptosQueryState`, `query()`, `eth_query()`, context functions (`lattice_state()`, `balance()`, `ens_name()`, etc.)
+- **nexum-kit**: `NexumKitProvider` (configures `LatticeState`), UI components (`ConnectButton`, `ConnectModal`, `AccountModal`, `ChainModal`), themes, i18n
 
 #### lattice-query (Framework-Agnostic Cache)
 
@@ -447,17 +477,51 @@ pub struct QueryCache<K: QueryKey, S: CacheStorage<K> = MemoryStorage<K>> {
 }
 ```
 
-#### lattice-core (Ethereum-Specific Types)
+#### lattice-core (Framework-Agnostic State & Types)
 
 ```rust
-/// Adapter trait bridging application state to alloy providers
-pub trait LatticeAdapter: Clone + Send + Sync + 'static {
-    type Provider: Provider;
+/// Framework-agnostic connection state (WASM-assumed, no Send/Sync)
+/// This is the single source of truth for all connection state.
+pub struct ConnectorState {
+    // Internal state (not public - accessed via methods)
+    status: Cell<ConnectionStatus>,
+    address: Cell<Option<Address>>,
+    chain: Cell<Option<Chain>>,
+    provider: RefCell<Option<DynProvider>>,
+    error: RefCell<Option<LatticeError>>,
+    connector: RefCell<Option<Arc<dyn Connector>>>,
 
-    fn address(&self) -> Option<Address>;
-    fn chain(&self) -> Option<Chain>;
-    fn provider(&self, chain_id: Option<u64>) -> Option<Self::Provider>;
+    // Configuration
+    rpc_url_resolver: RefCell<Option<Box<dyn Fn(Chain) -> Option<String>>>>,
+    storage: RefCell<Option<Arc<dyn Storage>>>,
+
+    // Change notification
+    subscribers: RefCell<Vec<Box<dyn Fn()>>>,
 }
+
+impl ConnectorState {
+    /// Connect to an account via a connector
+    pub async fn connect(self: Arc<Self>, connector: Arc<dyn Connector>) -> Result<(), LatticeError>;
+
+    /// Attempt silent reconnection (for auto-reconnect)
+    pub async fn reconnect(self: Arc<Self>, connector: Arc<dyn Connector>) -> Result<(), LatticeError>;
+
+    /// Disconnect from the current account
+    pub async fn disconnect(&self) -> Result<(), LatticeError>;
+
+    /// Subscribe to state changes (for framework-specific reactive wrappers)
+    pub fn subscribe(&self, callback: Box<dyn Fn()>);
+
+    /// Configure RPC URL resolver
+    pub fn set_rpc_url_resolver<F>(&self, resolver: F) where F: Fn(Chain) -> Option<String>;
+
+    /// Configure storage for persistence
+    pub fn set_storage(&self, storage: Arc<dyn Storage>);
+}
+
+/// Connector trait for wallet/account connections
+#[async_trait(?Send)]
+pub trait Connector: ConnectorMetadata + ConnectorLifecycle + ConnectorEvents {}
 
 /// Ethereum-specific query keys for cache identification
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -504,6 +568,54 @@ pub type EthQueryCache = QueryCache<EthQueryKey>;
 #### lattice-leptos (Leptos Bindings)
 
 ```rust
+/// Leptos-specific wallet state with reactive signals.
+/// Wraps ConnectorState from lattice-core and syncs via subscribe().
+#[derive(Clone)]
+pub struct LatticeState {
+    /// The underlying framework-agnostic connector state
+    inner: Arc<ConnectorState>,
+
+    /// Reactive signals that mirror the ConnectorState (auto-synced)
+    pub status: RwSignal<ConnectionStatus>,
+    pub address: RwSignal<Option<Address>>,
+    pub chain: RwSignal<Option<Chain>>,
+    pub provider: RwSignal<Option<DynProvider>>,
+    pub error: RwSignal<Option<LatticeError>>,
+}
+
+impl LatticeState {
+    pub fn new() -> Self {
+        let inner = Arc::new(ConnectorState::new());
+
+        // Create signals with initial values
+        let status = RwSignal::new(inner.status());
+        // ... other signals
+
+        // Subscribe to ConnectorState changes and sync signals
+        inner.subscribe(Box::new(move || {
+            status.set(inner.status());
+            // ... sync other signals
+        }));
+
+        Self { inner, status, address, chain, provider, error }
+    }
+
+    // Delegate to ConnectorState
+    pub async fn connect(&self, connector: Arc<dyn Connector>) -> Result<(), LatticeError>;
+    pub async fn reconnect(&self, connector: Arc<dyn Connector>) -> Result<(), LatticeError>;
+    pub async fn disconnect(&self) -> Result<(), LatticeError>;
+
+    // Configuration
+    pub fn set_rpc_url_resolver<F>(&self, resolver: F);
+    pub fn set_storage(&self, storage: Arc<dyn Storage>);
+
+    // Convenience methods (reactive)
+    pub fn is_connected(&self) -> bool { self.status.get() == ConnectionStatus::Connected }
+}
+
+/// Get LatticeState from context
+pub fn lattice_state() -> LatticeState { expect_context::<LatticeState>() }
+
 /// Leptos implementation of QueryState with reactive signals
 #[derive(Clone, Copy)]
 pub struct LeptosQueryState<T: Clone + Send + Sync + 'static> {
@@ -513,22 +625,6 @@ pub struct LeptosQueryState<T: Clone + Send + Sync + 'static> {
     error_signal: RwSignal<Option<QueryError>>,
     refetch_callback: StoredValue<Callback<()>>,
 }
-
-impl<T: Clone + Send + Sync + 'static> QueryState<T> for LeptosQueryState<T> {
-    type Data = Signal<Option<T>>;
-    type Bool = Signal<bool>;
-    type Error = Signal<Option<QueryError>>;
-    // ... implementations
-}
-
-/// Create a cached query with stale-while-revalidate
-pub fn query<T, K, KeyFn, FetchFn, Fut>(key_fn: KeyFn, fetch_fn: FetchFn, options: QueryOptions) -> LeptosQueryState<T>;
-
-/// Create an Ethereum query using EthQuery trait (wallet-connected)
-pub fn eth_query<Q: EthQuery>(q: Q, args: Signal<Option<Q::Args>>) -> LeptosQueryState<Q::Output>;
-
-/// Create an Ethereum query that doesn't require wallet (e.g., ENS on mainnet)
-pub fn eth_query_global<Q: EthQuery>(q: Q, args: Signal<Option<Q::Args>>) -> LeptosQueryState<Q::Output>;
 
 // Context functions in lattice_leptos::context:
 // Account state:
@@ -546,10 +642,6 @@ pub fn balance(address: Signal<Option<Address>>) -> LeptosQueryState<U256>;
 pub fn block_number() -> LeptosQueryState<u64>;
 pub fn gas_price() -> LeptosQueryState<u128>;
 pub fn transaction_count(address: Signal<Option<Address>>) -> LeptosQueryState<u64>;
-pub fn transaction(hash: Signal<Option<B256>>) -> LeptosQueryState<Transaction>;
-pub fn transaction_receipt(hash: Signal<Option<B256>>) -> LeptosQueryState<TransactionReceipt>;
-pub fn read_contract<T: SolCall>(args: Signal<Option<ContractCallArgs<T>>>) -> LeptosQueryState<T::Return>;
-pub fn read_contract_raw(args: Signal<Option<RawContractCallArgs>>) -> LeptosQueryState<Bytes>;
 
 // Global queries (mainnet, no wallet needed):
 pub fn ens_name(address: Signal<Option<Address>>) -> LeptosQueryState<String>;
@@ -557,37 +649,25 @@ pub fn ens_address(name: Signal<Option<String>>) -> LeptosQueryState<Address>;
 pub fn ens_avatar(address: Signal<Option<Address>>) -> LeptosQueryState<String>;
 ```
 
-#### nexum-kit Context Functions
+#### nexum-kit (UI Components Only)
 
-nexum-kit provides concrete context functions that use the lattice types:
+nexum-kit now re-exports context functions from lattice-leptos (no duplicate state):
 
 ```rust
-// nexum-kit/src/context/balance.rs
-pub fn balance(address: Signal<Option<Address>>) -> LeptosQueryState<U256> {
-    let state = account_state();
-    query(
-        move || {
-            let addr = address.get()?;
-            let chain = state.chain.get()?;
-            Some(EthQueryKey::Balance { chain_id: chain.id(), address: addr })
-        },
-        move |key| {
-            let provider = state.provider.get_untracked();
-            async move {
-                let EthQueryKey::Balance { address, .. } = key else { ... };
-                provider?.get_balance(address).await.map_err(QueryError::rpc)
-            }
-        },
-        QueryOptions::volatile(),
-    )
-}
+// nexum-kit/src/context.rs
+// Re-export all context functions from lattice-leptos
+pub use lattice_leptos::context::{
+    account, address, chain, chain_id,
+    is_connected, is_connecting, is_reconnecting, connection_status,
+    balance, block_number, gas_price, transaction_count,
+    ens_name, ens_address, ens_avatar,
+};
 ```
 
 This separation allows:
-- **lattice-query**: Usable by any Rust framework for caching
-- **lattice-core**: Ethereum-specific types without framework dependencies
-- **lattice-leptos**: Leptos-specific reactive bindings
-- **nexum-kit**: Full UI kit with account connection components
+- **lattice-core**: Framework-agnostic state management (can be used with Dioxus, Yew, etc.)
+- **lattice-leptos**: Leptos-specific reactive wrapper and context functions
+- **nexum-kit**: Pure UI components, themes, and i18n (no state duplication)
 
 ### Auto-Reconnect Flow
 
@@ -902,8 +982,8 @@ connect_modal()
 
 **Lattice Library Stack (Complete):**
 - `lattice-query`: Framework-agnostic cache with `CacheStorage` trait
-- `lattice-core`: `EthQuery` trait + 10 query implementations + `EthQueryKey`
-- `lattice-leptos`: `LeptosQueryState` + `eth_query()` + full context API
+- `lattice-core`: `ConnectorState` + `Connector` trait + `EthQuery` + `Storage` trait
+- `lattice-leptos`: `LatticeState` (wraps ConnectorState) + context functions
 
 ### Recent Commits (refactor/account-state-architecture branch)
 
@@ -945,6 +1025,16 @@ Key changes implemented:
 - Added `eth_query()` and `eth_query_global()` in `lattice-leptos` for ergonomic query creation
 - Full context function set in `lattice_leptos::context`: account, address, chain, balance, ens_*, etc.
 - nexum-kit updated to use lattice-leptos context functions directly
+
+**State Consolidation (2025-12-21):**
+- Created `ConnectorState` in `lattice-core` - framework-agnostic connection state with `subscribe()` for change notifications
+- Updated `LatticeState` in `lattice-leptos` to wrap `ConnectorState` with reactive signals
+- Signals auto-sync via `ConnectorState::subscribe()` callback
+- Removed duplicate `AccountState` from `nexum-kit` - now uses `lattice_state()` directly
+- Updated all nexum-kit components to use extracted signals (pattern: `let status = state.status;`)
+- `NexumKitProvider` creates and configures `LatticeState`, provides to context
+- Updated example app to use `lattice_state()` and `ConnectionStatus` from lattice crates
+- Key pattern for closures: Extract `RwSignal` fields (which are `Copy`) before `view!` macro
 
 ---
 
