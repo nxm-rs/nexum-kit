@@ -14,10 +14,11 @@
 //!
 //! ```rust,ignore
 //! use nexum_kit::context::{balance, ens_name};
+//! use lattice_leptos::lattice_state;
 //!
 //! #[component]
 //! fn AccountInfo() -> impl IntoView {
-//!     let state = account_state();
+//!     let state = lattice_state();
 //!     let bal = balance(state.address);
 //!     let name = ens_name(state.address);
 //!

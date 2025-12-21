@@ -57,14 +57,14 @@ pub use context::{
 
 pub use state::{
     ModalState,
-    AccountState,
-    AccountProvider,
-    ConnectionStatus,
     TransactionStore,
     TransactionStatus,
     Transaction,
-    account_state,
 };
+
+// Re-export from lattice crates for convenience
+pub use lattice_leptos::{LatticeState, lattice_state};
+pub use lattice_core::ConnectionStatus;
 
 pub use i18n::{
     Locale,
