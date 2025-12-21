@@ -1,8 +1,8 @@
 # NexumKit Architecture Plan: State Management & Provider Design
 
-**Version:** 2.2
-**Date:** 2025-12-20
-**Status:** Implementation Complete (Documentation In Progress)
+**Version:** 2.3
+**Date:** 2025-12-21
+**Status:** Implementation Complete (Lattice Library Added)
 
 ---
 
@@ -371,50 +371,169 @@ pub trait AccountConnectorEvents: AccountConnector {
 }
 ```
 
-### Query Cache Design
+### Query Cache Design (Lattice Library)
 
-Instead of TanStack Query, we implement a lightweight cache:
+The query cache is implemented in the **lattice** library stack, a framework-agnostic Rust library
+inspired by wagmi's architecture. This enables nexum-kit to consume a clean data layer while also
+allowing other Rust frameworks (Dioxus, Yew, native) to use the same core.
+
+#### Crate Structure
+
+```
+crates/
+  lattice-query/    # Framework-agnostic query cache with trait-based storage
+  lattice-core/     # LatticeAdapter trait + EthQueryKey (Ethereum-specific)
+  lattice-leptos/   # Leptos bindings with reactive signals
+  nexum-kit/        # UI kit (consumes lattice-leptos)
+```
+
+#### Dependency Graph
+
+```
+                    alloy
+                      │
+        ┌─────────────┼─────────────┐
+        ▼             ▼             ▼
+  lattice-core   lattice-query   alloy-eip1193
+        │             │             │
+        └──────┬──────┴──────┬──────┘
+               ▼             ▼
+         lattice-leptos   nexum-kit
+               │             │
+               └──────┬──────┘
+                      ▼
+                  User App
+```
+
+#### lattice-query (Framework-Agnostic Cache)
 
 ```rust
-pub struct QueryCache {
-    inner: RwSignal<CacheInner>,
+/// Trait for pluggable storage backends (memory, localStorage, IndexedDB)
+pub trait CacheStorage<K: QueryKey>: Clone + Send + Sync + 'static {
+    fn get<T: Clone + 'static>(&self, key: &K) -> Option<CacheEntry<T>>;
+    fn set<T: Clone + Send + Sync + 'static>(&self, key: K, entry: CacheEntry<T>);
+    fn remove(&self, key: &K);
+    fn invalidate_matching<F>(&self, predicate: F) where F: Fn(&K) -> bool;
 }
 
-struct CacheInner {
-    balances: HashMap<(Address, u64), CachedEntry<U256>>,
-    ens_names: HashMap<Address, CachedEntry<Option<String>>>,
-    // ... other caches
+/// Framework-agnostic query state trait
+pub trait QueryState<T>: Clone {
+    type Data: Clone;   // Framework's reactive wrapper for Option<T>
+    type Bool: Clone;   // Framework's reactive wrapper for bool
+    type Error: Clone;  // Framework's reactive wrapper for Option<QueryError>
+
+    fn data(&self) -> Self::Data;
+    fn is_fetching(&self) -> Self::Bool;
+    fn is_stale(&self) -> Self::Bool;
+    fn error(&self) -> Self::Error;
+    fn refetch(&self);
 }
 
-struct CachedEntry<T> {
-    value: T,
-    fetched_at: Instant,
-    stale_time: Duration,
-    is_fetching: bool,
-}
-
-impl QueryCache {
-    /// Get cached value or fetch if stale/missing
-    pub async fn get_balance(
-        &self,
-        address: Address,
-        chain_id: u64,
-        provider: &EIP1193Provider,
-    ) -> Result<U256, Error> {
-        // Check cache
-        if let Some(entry) = self.get_cached_balance(address, chain_id) {
-            if !entry.is_stale() {
-                return Ok(entry.value);
-            }
-        }
-
-        // Fetch and cache
-        let balance = provider.get_balance(address).await?;
-        self.set_balance(address, chain_id, balance);
-        Ok(balance)
-    }
+/// Generic query cache with pluggable storage
+pub struct QueryCache<K: QueryKey, S: CacheStorage<K> = MemoryStorage<K>> {
+    storage: S,
+    in_flight: Arc<RwLock<HashMap<K, InFlightState>>>,
+    default_options: QueryOptions,
 }
 ```
+
+#### lattice-core (Ethereum-Specific Types)
+
+```rust
+/// Adapter trait bridging application state to alloy providers
+pub trait LatticeAdapter: Clone + Send + Sync + 'static {
+    type Provider: Provider;
+
+    fn address(&self) -> Option<Address>;
+    fn chain(&self) -> Option<Chain>;
+    fn provider(&self, chain_id: Option<u64>) -> Option<Self::Provider>;
+}
+
+/// Ethereum-specific query keys for cache identification
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum EthQueryKey {
+    Balance { chain_id: u64, address: Address },
+    EnsName { address: Address },
+    EnsAvatar { address: Address },
+    EnsAddress { name: String },
+    BlockNumber { chain_id: u64 },
+    Custom(String),
+}
+
+/// Extension trait for Ethereum-specific cache invalidation
+pub trait EthQueryCacheExt {
+    fn invalidate_chain(&self, chain_id: u64);
+    fn invalidate_address(&self, address: Address);
+}
+
+pub type EthQueryCache = QueryCache<EthQueryKey>;
+```
+
+#### lattice-leptos (Leptos Bindings)
+
+```rust
+/// Leptos implementation of QueryState with reactive signals
+#[derive(Clone, Copy)]
+pub struct LeptosQueryState<T: Clone + Send + Sync + 'static> {
+    data_signal: RwSignal<Option<T>>,
+    is_fetching_signal: RwSignal<bool>,
+    is_stale_signal: RwSignal<bool>,
+    error_signal: RwSignal<Option<QueryError>>,
+    refetch_callback: StoredValue<Callback<()>>,
+}
+
+impl<T: Clone + Send + Sync + 'static> QueryState<T> for LeptosQueryState<T> {
+    type Data = Signal<Option<T>>;
+    type Bool = Signal<bool>;
+    type Error = Signal<Option<QueryError>>;
+    // ... implementations
+}
+
+/// Create a cached query with stale-while-revalidate
+pub fn query<T, K, KeyFn, FetchFn, Fut>(
+    key_fn: KeyFn,
+    fetch_fn: FetchFn,
+    options: QueryOptions,
+) -> LeptosQueryState<T>;
+
+// Generic reactive wrappers in lattice_leptos::context
+pub fn balance<A: LatticeAdapter>(adapter: A, address: Signal<Option<Address>>) -> LeptosQueryState<U256>;
+pub fn ens_name(address: Signal<Option<Address>>) -> LeptosQueryState<String>;
+pub fn ens_address(name: Signal<Option<String>>) -> LeptosQueryState<Address>;
+pub fn ens_avatar(address: Signal<Option<Address>>) -> LeptosQueryState<String>;
+```
+
+#### nexum-kit Context Functions
+
+nexum-kit provides concrete context functions that use the lattice types:
+
+```rust
+// nexum-kit/src/context/balance.rs
+pub fn balance(address: Signal<Option<Address>>) -> LeptosQueryState<U256> {
+    let state = account_state();
+    query(
+        move || {
+            let addr = address.get()?;
+            let chain = state.chain.get()?;
+            Some(EthQueryKey::Balance { chain_id: chain.id(), address: addr })
+        },
+        move |key| {
+            let provider = state.provider.get_untracked();
+            async move {
+                let EthQueryKey::Balance { address, .. } = key else { ... };
+                provider?.get_balance(address).await.map_err(QueryError::rpc)
+            }
+        },
+        QueryOptions::volatile(),
+    )
+}
+```
+
+This separation allows:
+- **lattice-query**: Usable by any Rust framework for caching
+- **lattice-core**: Ethereum-specific types without framework dependencies
+- **lattice-leptos**: Leptos-specific reactive bindings
+- **nexum-kit**: Full UI kit with account connection components
 
 ### Auto-Reconnect Flow
 
@@ -748,6 +867,14 @@ Key changes implemented:
 - Old `hooks/` module removed - replaced with `context/` module
 - Cache invalidation on chain/account changes in NexumKitProvider
 - ConnectButton uses `balance()` context function
+
+**Lattice Library Extraction (2025-12-21):**
+- Extracted `lattice-query` as framework-agnostic query cache with trait-based storage
+- Created `lattice-core` with `LatticeAdapter` trait and `EthQueryKey` Ethereum-specific types
+- Created `lattice-leptos` with `LeptosQueryState` implementing `QueryState` trait
+- Added generic reactive wrappers to `lattice_leptos::context` (balance, ens_name, etc.)
+- nexum-kit now uses lattice types: `LeptosQueryState`, `EthQueryKey`, `QueryCache`
+- `CacheStorage` trait enables pluggable backends (memory, localStorage, IndexedDB)
 
 ---
 
