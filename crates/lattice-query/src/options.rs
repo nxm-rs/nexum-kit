@@ -58,6 +58,20 @@ impl QueryOptions {
         }
     }
 
+    /// Create options that disable caching entirely.
+    ///
+    /// Use for queries where the result depends heavily on current state
+    /// and caching would return stale/incorrect data.
+    pub fn no_cache() -> Self {
+        Self {
+            stale_time: Duration::ZERO,
+            cache_time: Duration::ZERO,
+            refetch_on_focus: false,
+            refetch_interval: None,
+            ..Default::default()
+        }
+    }
+
     /// Set the stale time.
     pub fn with_stale_time(mut self, duration: Duration) -> Self {
         self.stale_time = duration;

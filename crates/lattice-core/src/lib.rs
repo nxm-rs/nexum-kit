@@ -11,7 +11,6 @@
 //!
 //! Framework crates (like `lattice-leptos`) provide reactive implementations.
 
-mod adapter;
 mod query_key;
 pub mod config;
 pub mod connector;
@@ -20,10 +19,10 @@ pub mod queries;
 pub mod state;
 pub mod storage;
 
-pub use adapter::LatticeAdapter;
-pub use query_key::{EthQueryKey, EthQueryCacheExt, EthQueryCache};
+pub use query_key::{EthQueryKey, EthQueryCacheExt, EthQueryCache, CacheBlockId};
 pub use queries::EthQuery;
 pub use queries::contract::{ContractCallArgs, RawContractCallArgs};
+pub use queries::{BalanceArgs, BlockArgs, BlockTransactionCountArgs, BytecodeArgs, EnsTextArgs, EstimateGasArgs, FeeHistoryArgs, ProofArgs, ReadContractsArgs, StorageAtArgs, TransactionCountArgs};
 
 // Re-export state types
 pub use state::{ConnectionStatus, LatticeError, AccountState};
@@ -34,6 +33,7 @@ pub use config::{ChainConfig, LatticeConfig, LatticeConfigBuilder};
 // Re-export alloy types that consumers will commonly need
 pub use alloy::primitives::{Address, Bytes, U256, B256};
 pub use alloy::providers::{Provider, DynProvider};
+pub use alloy::rpc::types::{Block, BlockId, BlockNumberOrTag, BlockTransactionsKind};
 pub use alloy_chains::Chain;
 
 // Re-export lattice-query for convenience

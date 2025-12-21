@@ -16,6 +16,7 @@ alloy-chains = "0.2"
 alloy-eip1193 = { path = "../alloy-eip1193" }
 async-lock = "3"
 async-trait = "0.1"
+futures = "0.3"
 getrandom.workspace = true
 js-sys = "0.3"
 lattice-query = { path = "../lattice-query" }
