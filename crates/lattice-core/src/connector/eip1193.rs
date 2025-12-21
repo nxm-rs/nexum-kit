@@ -11,9 +11,11 @@ use async_trait::async_trait;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 
-use crate::account::account_connector::{ConnectInfo, ConnectionLifecycle, ConnectorEvents, ConnectorMetadata, DisconnectInfo};
-use crate::account::alloy_provider::IntoAlloyProvider;
-use crate::config::AccountError;
+use super::{
+    ConnectInfo, ConnectorLifecycle, ConnectorEvents, ConnectorMetadata, DisconnectInfo,
+    IntoAlloyProvider,
+};
+use crate::LatticeError;
 
 /// EIP-1193 connect event data.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -177,18 +179,18 @@ pub trait Eip1193Events: InjectedProvider {
             Ok(f) => match f.dyn_into::<js_sys::Function>() {
                 Ok(f) => f,
                 Err(_) => {
-                    tracing::warn!(target: "nexum_kit::connector", "provider 'on' is not a function");
+                    tracing::warn!(target: "lattice::connector", "provider 'on' is not a function");
                     return;
                 }
             },
             Err(_) => {
-                tracing::warn!(target: "nexum_kit::connector", "provider does not have 'on' method");
+                tracing::warn!(target: "lattice::connector", "provider does not have 'on' method");
                 return;
             }
         };
 
         if let Err(e) = on_fn.call2(provider, &event.into(), closure.as_ref().unchecked_ref()) {
-            tracing::warn!(target: "nexum_kit::connector", %event, error = ?e, "failed to register listener");
+            tracing::warn!(target: "lattice::connector", %event, error = ?e, "failed to register listener");
             return;
         }
 
@@ -202,7 +204,7 @@ impl<T: InjectedProvider> Eip1193Events for T {}
 /// Trait for EIP-1193 injected provider connectors.
 ///
 /// Composes `InjectedProvider`, `Eip1193Events`, and `ConnectorMetadata`.
-/// Implementors get blanket implementations for `IntoAlloyProvider` and `ConnectionLifecycle`.
+/// Implementors get blanket implementations for `IntoAlloyProvider` and `ConnectorLifecycle`.
 pub trait Eip1193Connector: InjectedProvider + Eip1193Events + ConnectorMetadata {}
 
 // Blanket impl: any type with InjectedProvider + ConnectorMetadata is an Eip1193Connector
@@ -220,24 +222,24 @@ impl<T: Eip1193Connector> IntoAlloyProvider for T {
 }
 
 #[async_trait(?Send)]
-impl<T: Eip1193Connector> ConnectionLifecycle for T {
-    async fn connect(&self) -> Result<Address, AccountError> {
+impl<T: Eip1193Connector> ConnectorLifecycle for T {
+    async fn connect(&self) -> Result<Address, LatticeError> {
         let accounts = IntoAlloyProvider::provider(self).request_accounts().await.map_err(|e| {
-            AccountError::provider(format!("Failed to request accounts: {:?}", e))
+            LatticeError::provider(format!("Failed to request accounts: {:?}", e))
         })?;
 
         accounts
             .first()
             .copied()
-            .ok_or_else(|| AccountError::provider("No accounts returned"))
+            .ok_or_else(|| LatticeError::provider("No accounts returned"))
     }
 
-    async fn reconnect(&self) -> Result<Address, AccountError> {
+    async fn reconnect(&self) -> Result<Address, LatticeError> {
         let accounts = self.accounts().await?;
-        accounts.first().copied().ok_or(AccountError::NotConnected)
+        accounts.first().copied().ok_or(LatticeError::NotConnected)
     }
 
-    async fn disconnect(&self) -> Result<(), AccountError> {
+    async fn disconnect(&self) -> Result<(), LatticeError> {
         ConnectorEvents::remove_all_listeners(self);
         Ok(())
     }

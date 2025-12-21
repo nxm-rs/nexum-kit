@@ -13,14 +13,20 @@ categories = ["asynchronous", "web-programming"]
 [dependencies]
 alloy = { workspace = true, features = ["provider-http", "ens", "sol-types", "rpc-types"] }
 alloy-chains = "0.2"
+alloy-eip1193 = { path = "../alloy-eip1193" }
 async-lock = "3"
 async-trait = "0.1"
 getrandom.workspace = true
+js-sys = "0.3"
 lattice-query = { path = "../lattice-query" }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+urlencoding = "2"
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["Window", "Storage", "CustomEvent", "Event", "EventTarget"] }
 web-time = "1"
 
 [lib]

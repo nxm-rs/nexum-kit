@@ -1,5 +1,5 @@
+use js_sys::Reflect;
 use wasm_bindgen::prelude::*;
-use web_sys::js_sys::Reflect;
 use web_sys::Window;
 
 /// Provider flags used to identify specific wallets

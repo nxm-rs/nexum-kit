@@ -10,21 +10,22 @@ use std::borrow::Cow;
 use alloy::providers::Provider;
 use async_trait::async_trait;
 
-use crate::account::connectors::Eip1193Connector;
-use crate::config::{AccountError, ChainConfig};
+use super::super::Eip1193Connector;
+use crate::config::ChainConfig;
+use crate::LatticeError;
 
 /// Trait for adding chains via EIP-3085
 #[async_trait(?Send)]
 pub trait Eip3085AddChain: Eip1193Connector {
     /// Add a new chain (wallet_addEthereumChain)
-    async fn add_chain(&self, chain: &ChainConfig) -> Result<(), AccountError> {
+    async fn add_chain(&self, chain: &ChainConfig) -> Result<(), LatticeError> {
         let provider = self.provider();
         let params = serde_json::json!([chain.to_add_chain_params()]);
 
         provider
             .raw_request::<_, ()>(Cow::Borrowed("wallet_addEthereumChain"), params)
             .await
-            .map_err(|e| AccountError::provider(format!("Failed to add chain: {:?}", e)))
+            .map_err(|e| LatticeError::provider(format!("Failed to add chain: {:?}", e)))
     }
 }
 

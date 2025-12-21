@@ -38,22 +38,22 @@ where
     let window = match web_sys::window() {
         Some(w) => w,
         None => {
-            tracing::warn!(target: "nexum_kit::eip6963", "no window object available");
+            tracing::warn!(target: "lattice::eip6963", "no window object available");
             return;
         }
     };
 
     // Create event listener
     let closure = Closure::wrap(Box::new(move |event: Event| {
-        tracing::debug!(target: "nexum_kit::eip6963", "received event");
+        tracing::debug!(target: "lattice::eip6963", "received event");
 
         if let Ok(custom_event) = event.dyn_into::<CustomEvent>() {
             let detail = custom_event.detail();
-            tracing::trace!(target: "nexum_kit::eip6963", "got event detail");
+            tracing::trace!(target: "lattice::eip6963", "got event detail");
 
             // Parse provider info from detail.info
             if let Ok(info_obj) = Reflect::get(&detail, &JsValue::from_str("info")) {
-                tracing::trace!(target: "nexum_kit::eip6963", "got info object");
+                tracing::trace!(target: "lattice::eip6963", "got info object");
 
                 // Extract fields manually
                 let uuid = Reflect::get(&info_obj, &JsValue::from_str("uuid"))
@@ -90,13 +90,13 @@ where
                         provider: provider_obj,
                     };
 
-                    tracing::info!(target: "nexum_kit::eip6963", %name, "discovered provider");
+                    tracing::info!(target: "lattice::eip6963", %name, "discovered provider");
                     on_provider_discovered(provider);
                 } else {
-                    tracing::warn!(target: "nexum_kit::eip6963", "no provider object in detail");
+                    tracing::warn!(target: "lattice::eip6963", "no provider object in detail");
                 }
             } else {
-                tracing::warn!(target: "nexum_kit::eip6963", "no info object in detail");
+                tracing::warn!(target: "lattice::eip6963", "no info object in detail");
             }
         }
     }) as Box<dyn FnMut(_)>);
@@ -106,22 +106,22 @@ where
         "eip6963:announceProvider",
         closure.as_ref().unchecked_ref(),
     ) {
-        tracing::error!(target: "nexum_kit::eip6963", error = ?e, "failed to add event listener");
+        tracing::error!(target: "lattice::eip6963", error = ?e, "failed to add event listener");
         return;
     }
 
     // Keep closure alive
     closure.forget();
 
-    tracing::info!(target: "nexum_kit::eip6963", "event listener registered");
+    tracing::info!(target: "lattice::eip6963", "event listener registered");
 
     // Request providers - dispatch the request event
     let request_event = CustomEvent::new("eip6963:requestProvider")
         .expect("Failed to create eip6963:requestProvider event");
 
     if let Err(e) = window.dispatch_event(&request_event) {
-        tracing::error!(target: "nexum_kit::eip6963", error = ?e, "failed to dispatch request");
+        tracing::error!(target: "lattice::eip6963", error = ?e, "failed to dispatch request");
     } else {
-        tracing::info!(target: "nexum_kit::eip6963", "dispatched requestProvider event");
+        tracing::info!(target: "lattice::eip6963", "dispatched requestProvider event");
     }
 }

@@ -10,8 +10,9 @@
 
 use async_trait::async_trait;
 
-use crate::account::connectors::Eip1193Connector;
-use crate::config::{AccountError, ChainConfig};
+use super::Eip1193Connector;
+use crate::config::ChainConfig;
+use crate::LatticeError;
 
 pub mod eip3085;
 pub mod eip3326;
@@ -27,10 +28,10 @@ pub use eip3326::Eip3326SwitchChain;
 #[async_trait(?Send)]
 pub trait SwitchOrAddChain: Eip3326SwitchChain + Eip3085AddChain {
     /// Switch to chain, adding it first if not present
-    async fn switch_or_add_chain(&self, chain: &ChainConfig) -> Result<(), AccountError> {
+    async fn switch_or_add_chain(&self, chain: &ChainConfig) -> Result<(), LatticeError> {
         match self.switch_chain(chain.id()).await {
             Ok(()) => Ok(()),
-            Err(AccountError::ChainNotSupported { .. }) => {
+            Err(LatticeError::ChainNotSupported { .. }) => {
                 self.add_chain(chain).await?;
                 self.switch_chain(chain.id()).await
             }

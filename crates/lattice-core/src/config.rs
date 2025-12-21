@@ -43,6 +43,62 @@ impl ChainConfig {
     pub fn name(&self) -> &str {
         self.chain.named().map(|n| n.as_str()).unwrap_or("Unknown")
     }
+
+    pub fn block_explorer(&self) -> Option<&str> {
+        self.block_explorer.as_deref()
+    }
+
+    /// Get native currency symbol for the chain.
+    pub fn native_currency_symbol(&self) -> &str {
+        match self.chain.named() {
+            Some(chain) => match chain {
+                alloy_chains::NamedChain::Mainnet
+                | alloy_chains::NamedChain::Sepolia
+                | alloy_chains::NamedChain::Goerli
+                | alloy_chains::NamedChain::Holesky
+                | alloy_chains::NamedChain::Arbitrum
+                | alloy_chains::NamedChain::ArbitrumSepolia
+                | alloy_chains::NamedChain::Optimism
+                | alloy_chains::NamedChain::OptimismSepolia
+                | alloy_chains::NamedChain::Base
+                | alloy_chains::NamedChain::BaseSepolia
+                | alloy_chains::NamedChain::Linea
+                | alloy_chains::NamedChain::Scroll
+                | alloy_chains::NamedChain::Zora
+                | alloy_chains::NamedChain::Blast => "ETH",
+                alloy_chains::NamedChain::Polygon | alloy_chains::NamedChain::PolygonAmoy => "MATIC",
+                alloy_chains::NamedChain::Gnosis | alloy_chains::NamedChain::Chiado => "xDAI",
+                alloy_chains::NamedChain::Avalanche | alloy_chains::NamedChain::AvalancheFuji => "AVAX",
+                alloy_chains::NamedChain::BinanceSmartChain | alloy_chains::NamedChain::BinanceSmartChainTestnet => "BNB",
+                _ => "ETH",
+            },
+            None => "ETH",
+        }
+    }
+
+    /// Convert to EIP-3085 `wallet_addEthereumChain` parameters.
+    pub fn to_add_chain_params(&self) -> serde_json::Value {
+        let mut params = serde_json::json!({
+            "chainId": format!("0x{:x}", self.id()),
+            "chainName": self.name(),
+            "nativeCurrency": {
+                "name": self.native_currency_symbol(),
+                "symbol": self.native_currency_symbol(),
+                "decimals": 18,
+            },
+            "rpcUrls": [&self.rpc_url],
+        });
+
+        if let Some(explorer) = self.block_explorer() {
+            params["blockExplorerUrls"] = serde_json::json!([explorer]);
+        }
+
+        if let Some(ref icon) = self.icon_url {
+            params["iconUrls"] = serde_json::json!([icon]);
+        }
+
+        params
+    }
 }
 
 // Pre-defined chain configs

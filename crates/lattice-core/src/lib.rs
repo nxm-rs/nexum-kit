@@ -3,6 +3,8 @@
 //! Lattice-core provides:
 //! - [`state`]: Connection status, errors, and wallet state trait
 //! - [`config`]: Chain and lattice configuration
+//! - [`connector`]: Wallet connector traits
+//! - [`storage`]: Persistence traits
 //! - [`queries`]: Query definitions for Ethereum data
 //! - [`provider`]: Provider layers for caching and deduplication
 //! - [`EthQueryKey`]: Standard query keys for caching
@@ -12,9 +14,11 @@
 mod adapter;
 mod query_key;
 pub mod config;
+pub mod connector;
 pub mod provider;
 pub mod queries;
 pub mod state;
+pub mod storage;
 
 pub use adapter::LatticeAdapter;
 pub use query_key::{EthQueryKey, EthQueryCacheExt, EthQueryCache};
@@ -38,3 +42,21 @@ pub use lattice_query::{QueryCache, QueryOptions, CacheEntry, QueryError};
 // Re-export provider layers
 pub use provider::{CacheLayer, CacheProvider, SharedCache};
 pub use provider::{DeduplicationProviderLayer, DeduplicationProvider};
+
+// Re-export storage types
+pub use storage::{LocalStorage, Storage, StorageExt, storage_keys};
+
+// Re-export connector types
+pub use connector::{
+    Connector, ConnectorMetadata, ConnectorLifecycle, ConnectorEvents, IntoAlloyProvider,
+    ConnectorInfo, ConnectorMethod, ConnectInfo, DisconnectInfo, DownloadUrls,
+    // EIP-1193
+    Eip1193Connector, Eip1193Events, InjectedProvider, ProviderFlag,
+    get_injected_provider, has_provider_flag, is_metamask,
+    // EIP-6963
+    setup_eip6963_discovery, EIP6963Provider, EIP6963ProviderInfo,
+    // EIP-3326/3085
+    Eip3326SwitchChain, Eip3085AddChain, SwitchOrAddChain,
+    // Connectors
+    MetaMaskConnector,
+};

@@ -1,13 +1,38 @@
 //! Account connector traits and types.
+//!
+//! This module provides the wallet connection infrastructure:
+//! - Core traits for connectors (metadata, lifecycle, events)
+//! - EIP-1193 injected provider support
+//! - EIP-6963 wallet discovery
+//! - Concrete connectors (MetaMask, etc.)
+//! - EIP-3326/3085 chain switching
 
+mod eip1193;
+mod eip6963;
+pub mod eips;
+mod injected;
+mod metamask;
+
+use alloy::network::Ethereum;
 use alloy::primitives::Address;
-use alloy::providers::Provider;
+use alloy::providers::{Provider, RootProvider};
 use alloy_chains::Chain;
+use alloy_eip1193::WalletLayer;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use std::fmt::Debug;
 
-use super::IntoAlloyProvider;
-use crate::config::AccountError;
+use crate::LatticeError;
+
+// Re-export submodules
+pub use eip1193::{
+    Eip1193Connector, Eip1193Events, EventHandle, InjectedProvider, ListenerStorage,
+    ProviderConnectInfo, ProviderMessage, ProviderRpcError,
+};
+pub use eip6963::{setup_eip6963_discovery, EIP6963Provider, EIP6963ProviderInfo};
+pub use eips::{Eip3085AddChain, Eip3326SwitchChain, SwitchOrAddChain};
+pub use injected::{get_injected_provider, has_provider_flag, is_metamask, ProviderFlag};
+pub use metamask::MetaMaskConnector;
 
 /// Disconnect event info.
 #[derive(Debug, Clone, Default)]
@@ -48,13 +73,22 @@ pub struct ConnectorInfo {
     pub download_urls: Option<DownloadUrls>,
 }
 
-/// Connection method for an account source.
+/// Method used by a connector to establish a connection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ConnectionMethod {
+pub enum ConnectorMethod {
     Injected,
     WalletConnect,
     MobileDeepLink,
     Hardware,
+}
+
+/// Trait for types that can produce Alloy-compatible provider types.
+pub trait IntoAlloyProvider: Debug + Send + Sync {
+    /// Create a [`RootProvider<Ethereum>`] for blockchain operations.
+    fn provider(&self) -> RootProvider<Ethereum>;
+
+    /// Create a [`WalletLayer`] for use with `ProviderBuilder`.
+    fn wallet_layer(&self) -> WalletLayer;
 }
 
 /// Connector metadata and availability.
@@ -62,11 +96,11 @@ pub trait ConnectorMetadata: IntoAlloyProvider {
     fn metadata(&self) -> &ConnectorInfo;
     fn is_installed(&self) -> bool;
 
-    fn preferred_method(&self) -> ConnectionMethod {
+    fn preferred_method(&self) -> ConnectorMethod {
         if self.is_installed() {
-            ConnectionMethod::Injected
+            ConnectorMethod::Injected
         } else {
-            ConnectionMethod::WalletConnect
+            ConnectorMethod::WalletConnect
         }
     }
 
@@ -79,60 +113,45 @@ pub trait ConnectorMetadata: IntoAlloyProvider {
     }
 }
 
-/// Connection lifecycle management.
+/// Connector lifecycle management.
 #[async_trait(?Send)]
-pub trait ConnectionLifecycle: IntoAlloyProvider {
+pub trait ConnectorLifecycle: IntoAlloyProvider {
     /// Request connection, returns primary address.
-    async fn connect(&self) -> Result<Address, AccountError>;
+    async fn connect(&self) -> Result<Address, LatticeError>;
 
     /// Silent reconnection (no UI prompts).
-    async fn reconnect(&self) -> Result<Address, AccountError> {
+    async fn reconnect(&self) -> Result<Address, LatticeError> {
         self.connect().await
     }
 
-    async fn disconnect(&self) -> Result<(), AccountError>;
+    async fn disconnect(&self) -> Result<(), LatticeError>;
 
-    async fn accounts(&self) -> Result<Vec<Address>, AccountError> {
+    async fn accounts(&self) -> Result<Vec<Address>, LatticeError> {
         self.provider()
             .get_accounts()
             .await
-            .map_err(|e| AccountError::provider(format!("Failed to get accounts: {:?}", e)))
+            .map_err(|e| LatticeError::provider(format!("Failed to get accounts: {:?}", e)))
     }
 
-    async fn chain(&self) -> Result<Chain, AccountError> {
+    async fn chain(&self) -> Result<Chain, LatticeError> {
         let chain_id = self.provider()
             .get_chain_id()
             .await
-            .map_err(|e| AccountError::provider(format!("Failed to get chain: {:?}", e)))?;
+            .map_err(|e| LatticeError::provider(format!("Failed to get chain: {:?}", e)))?;
         Ok(Chain::from(chain_id))
     }
 }
 
 /// Event subscription for connector state changes.
-///
-/// Connectors implement this to notify the application of state changes.
-/// This is the generic interface used by `AccountState` - specific connector
-/// types (like EIP-1193) may have richer event APIs that map to this.
-///
-/// Uses boxed callbacks for dyn-compatibility.
 pub trait ConnectorEvents: Send + Sync {
-    /// Subscribe to account changes. Called when wallet switches accounts.
     fn on_accounts_changed(&self, callback: Box<dyn Fn(Vec<Address>) + 'static>);
-
-    /// Subscribe to chain changes. Called when wallet switches networks.
     fn on_chain_changed(&self, callback: Box<dyn Fn(Chain) + 'static>);
-
-    /// Subscribe to disconnect events.
     fn on_disconnect(&self, callback: Box<dyn Fn(DisconnectInfo) + 'static>);
-
-    /// Subscribe to connect events (e.g., reconnection).
     fn on_connect(&self, callback: Box<dyn Fn(ConnectInfo) + 'static>);
-
-    /// Remove all event listeners.
     fn remove_all_listeners(&self);
 }
 
 /// Complete connector: metadata + lifecycle + events + provider.
-pub trait AccountConnector: ConnectorMetadata + ConnectionLifecycle + ConnectorEvents {}
+pub trait Connector: ConnectorMetadata + ConnectorLifecycle + ConnectorEvents {}
 
-impl<T: ConnectorMetadata + ConnectionLifecycle + ConnectorEvents> AccountConnector for T {}
+impl<T: ConnectorMetadata + ConnectorLifecycle + ConnectorEvents> Connector for T {}

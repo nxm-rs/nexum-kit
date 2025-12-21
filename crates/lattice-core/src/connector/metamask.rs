@@ -3,8 +3,8 @@
 use wasm_bindgen::JsValue;
 
 use super::eip1193::{Eip1193Events, InjectedProvider, ListenerStorage};
-use crate::account::account_connector::{ConnectionMethod, ConnectorInfo, ConnectorMetadata, DownloadUrls};
-use crate::account::injected::{get_injected_provider, is_metamask, ProviderFlag};
+use super::injected::{get_injected_provider, is_metamask, ProviderFlag};
+use super::{ConnectorMethod, ConnectorInfo, ConnectorMetadata, DownloadUrls};
 
 /// MetaMask wallet connector.
 ///
@@ -86,11 +86,11 @@ impl ConnectorMetadata for MetaMaskConnector {
         !self.provider.is_undefined() && !self.provider.is_null()
     }
 
-    fn preferred_method(&self) -> ConnectionMethod {
+    fn preferred_method(&self) -> ConnectorMethod {
         if self.is_installed() {
-            ConnectionMethod::Injected
+            ConnectorMethod::Injected
         } else {
-            ConnectionMethod::WalletConnect
+            ConnectorMethod::WalletConnect
         }
     }
 
