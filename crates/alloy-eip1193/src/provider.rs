@@ -141,7 +141,7 @@ impl<P, N> WalletProvider<P, N> {
 ///
 /// let provider = with_wallet(
 ///     ethereum_js,
-///     "https://eth.llamarpc.com".parse()?,
+///     "https://eth.merkle.io".parse()?,
 /// )?;
 /// ```
 pub fn with_wallet(ethereum: JsValue, rpc_url: url::Url) -> Result<impl Provider, Eip1193Error> {

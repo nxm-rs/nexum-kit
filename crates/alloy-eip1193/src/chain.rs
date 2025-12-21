@@ -196,7 +196,7 @@ mod tests {
     fn test_builder_with_chain_id() {
         let config = ChainConfig::builder()
             .chain(1u64) // Ethereum mainnet
-            .rpc_url("https://eth.llamarpc.com")
+            .rpc_url("https://eth.merkle.io")
             .rpc_url("https://cloudflare-eth.com") // Multiple RPCs
             .block_explorer("https://etherscan.io")
             .build();

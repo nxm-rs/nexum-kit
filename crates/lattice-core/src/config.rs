@@ -104,7 +104,7 @@ impl ChainConfig {
 // Pre-defined chain configs
 impl ChainConfig {
     pub fn mainnet() -> Self {
-        Self::new(Chain::mainnet(), "https://eth.llamarpc.com")
+        Self::new(Chain::mainnet(), "https://eth.merkle.io")
             .with_block_explorer("https://etherscan.io")
     }
 

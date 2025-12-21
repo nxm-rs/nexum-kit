@@ -36,7 +36,7 @@ let wallet_layer = WalletLayer::from_window()?;
 // Add to any provider (RPC reads go to HTTP, wallet ops to browser wallet)
 let provider = ProviderBuilder::new()
     .layer(wallet_layer)
-    .on_http("https://eth.llamarpc.com".parse()?);
+    .on_http("https://eth.merkle.io".parse()?);
 
 // Eip1193 trait methods automatically available!
 let accounts = provider.request_accounts().await?;
@@ -62,7 +62,7 @@ use alloy_eip1193::ext::Eip1193;
 
 // Create provider with ANY transport
 let provider = ProviderBuilder::new()
-    .on_http("https://eth.llamarpc.com".parse()?);
+    .on_http("https://eth.merkle.io".parse()?);
 
 // EIP-1193 methods automatically available!
 // (These will call through the HTTP transport)
@@ -89,7 +89,7 @@ let signer = Eip1193Signer::from_window().await?;
 // MetaMask will show scary warnings to users
 let provider = ProviderBuilder::new()
     .wallet(signer)
-    .on_http("https://eth.llamarpc.com".parse()?);
+    .on_http("https://eth.merkle.io".parse()?);
 ```
 
 **When to use:**

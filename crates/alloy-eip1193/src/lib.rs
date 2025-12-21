@@ -27,7 +27,7 @@
 //! // Add to any provider (RPC reads go to HTTP, wallet ops to browser wallet)
 //! let provider = ProviderBuilder::new()
 //!     .layer(wallet_layer)
-//!     .on_http("https://eth.llamarpc.com".parse()?);
+//!     .on_http("https://eth.merkle.io".parse()?);
 //!
 //! // Eip1193 trait methods automatically available!
 //! let accounts = provider.request_accounts().await?;

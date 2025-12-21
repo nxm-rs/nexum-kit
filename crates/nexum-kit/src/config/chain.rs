@@ -290,7 +290,7 @@ fn get_chain_ui_metadata(chain: &Chain) -> (Option<&'static str>, &'static str) 
 
 /// Ethereum Mainnet with public RPC
 pub fn mainnet() -> ChainConfig {
-    ChainConfig::new(NamedChain::Mainnet, "https://eth.llamarpc.com")
+    ChainConfig::new(NamedChain::Mainnet, "https://eth.merkle.io")
 }
 
 /// Sepolia Testnet with public RPC
