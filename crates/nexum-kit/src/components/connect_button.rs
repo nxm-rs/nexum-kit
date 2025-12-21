@@ -1,7 +1,7 @@
 use leptos::prelude::*;
 use crate::state::modal::use_modal_state;
 use crate::context::balance;
-use lattice_leptos::{lattice_state, QueryState};
+use lattice_leptos::{lattice_state, QueryState, QueryStateExt};
 use lattice_core::U256;
 use crate::utils::format::format_address;
 use crate::utils::chains::get_chain_info;
@@ -104,12 +104,36 @@ pub fn ConnectButton(
     // Reactive balance query - auto-updates on address/chain changes
     let balance_query = balance(Signal::derive(move || state.address.get())).build();
 
+    // Debug: Log when chain or balance changes
+    #[cfg(debug_assertions)]
+    Effect::new({
+        let state = state.clone();
+        move |_| {
+            let chain = state.chain.get();
+            let bal = balance_query.data().get();
+            let fetching = balance_query.is_fetching().get();
+            tracing::debug!(
+                target: "nexum_kit::connect_button",
+                chain_id = ?chain.map(|c| c.id()),
+                balance = ?bal.map(|b| b.to::<u128>()),
+                fetching = fetching,
+                "balance state"
+            );
+        }
+    });
+
     // Derive display string from balance query
+    // Explicitly track chain, is_fetching, and data for proper reactivity
     let balance_display = Signal::derive(move || {
         let chain = state.chain.get();
         let symbol = chain
             .map(|c| get_chain_info(c.id()).symbol)
             .unwrap_or("ETH");
+
+        // Check loading state (tracks is_fetching and data signals)
+        if balance_query.is_loading() {
+            return Some("...".to_string());
+        }
 
         balance_query.data().get().map(|bal: U256| {
             let amount = bal.to::<u128>() as f64 / 1e18;
