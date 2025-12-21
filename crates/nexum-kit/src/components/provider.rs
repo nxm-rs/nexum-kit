@@ -2,8 +2,6 @@
 //!
 //! Provides all state and configuration to child components.
 
-use alloy::primitives::Address;
-use alloy_chains::Chain;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::spawn_local;
@@ -55,53 +53,7 @@ pub fn NexumKitProvider<T: Theme + Clone + 'static>(
     provide_account_state(account_state);
 
     // Provide query cache
-    let query_cache = provide_query_cache();
-
-    // Cache invalidation: invalidate chain-specific queries when chain changes
-    Effect::new({
-        let query_cache = query_cache.clone();
-        move |prev_chain: Option<Option<Chain>>| {
-            let current_chain = account_state.chain.get();
-
-            // Only invalidate if we had a previous chain and it changed
-            if let (Some(Some(prev)), Some(current)) = (prev_chain, current_chain) {
-                if prev.id() != current.id() {
-                    tracing::info!(
-                        target: "nexum_kit::provider",
-                        prev_chain = prev.id(),
-                        new_chain = current.id(),
-                        "chain changed, invalidating cache"
-                    );
-                    query_cache.invalidate_chain(prev.id());
-                }
-            }
-
-            current_chain
-        }
-    });
-
-    // Cache invalidation: invalidate address-specific queries when account changes
-    Effect::new({
-        let query_cache = query_cache.clone();
-        move |prev_address: Option<Option<Address>>| {
-            let current_address = account_state.address.get();
-
-            // Only invalidate if we had a previous address and it changed
-            if let (Some(Some(prev)), Some(current)) = (prev_address, current_address) {
-                if prev != current {
-                    tracing::info!(
-                        target: "nexum_kit::provider",
-                        ?prev,
-                        ?current,
-                        "account changed, invalidating cache"
-                    );
-                    query_cache.invalidate_address(prev);
-                }
-            }
-
-            current_address
-        }
-    });
+    provide_query_cache();
 
     // Store config for use in effects
     let config_stored = StoredValue::new(config.clone());
@@ -186,25 +138,33 @@ pub fn NexumKitProvider<T: Theme + Clone + 'static>(
     let theme_vars = theme_instance.build(&options);
     let css_string = theme_vars.to_css_string();
 
-    // Inject CSS variables globally
-    Effect::new(move |_| {
-        if let Some(document) = web_sys::window().and_then(|w| w.document()) {
-            if let Some(head) = document.head() {
-                let style_id = "nexumkit-theme-vars";
-                let style_element = if let Some(existing) = document.get_element_by_id(style_id) {
-                    existing.dyn_into::<HtmlStyleElement>().ok()
-                } else {
-                    document.create_element("style").ok()
-                        .and_then(|el| {
-                            el.set_id(style_id);
-                            let _ = head.append_child(&el);
-                            el.dyn_into::<HtmlStyleElement>().ok()
-                        })
-                };
+    // Inject CSS variables globally (once on mount)
+    Effect::new({
+        let css_injected = StoredValue::new(false);
+        move |_| {
+            if css_injected.get_value() {
+                return;
+            }
+            css_injected.set_value(true);
 
-                if let Some(style) = style_element {
-                    let global_css = format!(":root {{ {} }}", css_string);
-                    style.set_inner_html(&global_css);
+            if let Some(document) = web_sys::window().and_then(|w| w.document()) {
+                if let Some(head) = document.head() {
+                    let style_id = "nexumkit-theme-vars";
+                    let style_element = if let Some(existing) = document.get_element_by_id(style_id) {
+                        existing.dyn_into::<HtmlStyleElement>().ok()
+                    } else {
+                        document.create_element("style").ok()
+                            .and_then(|el| {
+                                el.set_id(style_id);
+                                let _ = head.append_child(&el);
+                                el.dyn_into::<HtmlStyleElement>().ok()
+                            })
+                    };
+
+                    if let Some(style) = style_element {
+                        let global_css = format!(":root {{ {} }}", css_string);
+                        style.set_inner_html(&global_css);
+                    }
                 }
             }
         }
