@@ -1,13 +1,16 @@
 use std::sync::Arc;
 
 use leptos::prelude::*;
-use leptos::callback::{Callback, UnsyncCallback};
 use leptos::task::spawn_local;
 use nexum_kit::prelude::*;
 use nexum_kit::components::modals::{ConnectModal, ConnectModalFooter, AccountModal, ChainModal};
 use nexum_kit::components::{AccountStatus, ChainStatus, ResponsiveValue};
 use nexum_kit::state::modal::use_modal_state;
-use nexum_kit::context::{ens_name, ens_avatar, ens_address};
+use nexum_kit::context::{
+    ens_name, ens_avatar, ens_address,
+    balance, transaction_count, block_number, gas_price,
+};
+use nexum_kit::QueryStateExt;
 use nexum_kit::utils::{format_ens, emoji_avatar_for_address};
 use nexum_kit::theme::{LightTheme, DarkTheme, MidnightTheme, ThemeOptions, BorderRadius, FontStack, OverlayBlur};
 use nexum_kit::config::{chains, ConnectorGroup};
@@ -148,30 +151,42 @@ fn current_log_level() -> LogLevel {
         .unwrap_or(LogLevel::Info)
 }
 
+/// Get native currency symbol for a chain
+fn native_symbol(chain: Option<nexum_kit::Chain>) -> &'static str {
+    match chain.map(|c: nexum_kit::Chain| c.id()) {
+        Some(1) => "ETH",      // Mainnet
+        Some(11155111) => "ETH", // Sepolia
+        Some(137) => "MATIC",  // Polygon
+        Some(42161) => "ETH",  // Arbitrum
+        Some(10) => "ETH",     // Optimism
+        Some(100) => "xDAI",   // Gnosis
+        Some(56) => "BNB",     // BSC
+        Some(43114) => "AVAX", // Avalanche
+        _ => "ETH",
+    }
+}
+
 #[component]
 fn App() -> impl IntoView {
     let (theme_mode, set_theme_mode) = signal(ThemeMode::Light);
 
-    let bg_color = Callback::new(move |_: ()| match theme_mode.get() {
+    // Reactive color signals derived from theme mode
+    let bg_color = Signal::derive(move || match theme_mode.get() {
         ThemeMode::Light => "#f5f5f5",
         ThemeMode::Dark => "#1A1B1F",
         ThemeMode::Midnight => "#000",
     });
 
-    let text_color = Callback::new(move |_: ()| match theme_mode.get() {
+    let text_color = Signal::derive(move || match theme_mode.get() {
         ThemeMode::Light => "#25292E",
         ThemeMode::Dark => "#FFF",
         ThemeMode::Midnight => "#FFF",
     });
 
-    let card_bg = Callback::new(move |_: ()| match theme_mode.get() {
+    let card_bg = Signal::derive(move || match theme_mode.get() {
         ThemeMode::Light => "#FFF",
         ThemeMode::Dark => "#1A1B1F",
         ThemeMode::Midnight => "#000",
-    });
-
-    let handle_theme_toggle = UnsyncCallback::new(move |_: leptos::ev::MouseEvent| {
-        set_theme_mode.set(theme_mode.get().next());
     });
 
     // Configure chains (using default public RPC URLs)
@@ -199,73 +214,63 @@ fn App() -> impl IntoView {
     };
 
     view! {
-        {move || match theme_mode.get() {
-            ThemeMode::Light => view! {
-                <NexumKitProvider config=config.clone() theme=LightTheme theme_options=theme_options.clone()>
-                    <AppContent
-                        theme_mode=theme_mode
-                        bg_color=bg_color
-                        text_color=text_color
-                        card_bg=card_bg
-                        on_toggle=handle_theme_toggle
-                    />
-                </NexumKitProvider>
-            }.into_any(),
-            ThemeMode::Dark => view! {
-                <NexumKitProvider config=config.clone() theme=DarkTheme theme_options=theme_options.clone()>
-                    <AppContent
-                        theme_mode=theme_mode
-                        bg_color=bg_color
-                        text_color=text_color
-                        card_bg=card_bg
-                        on_toggle=handle_theme_toggle
-                    />
-                </NexumKitProvider>
-            }.into_any(),
-            ThemeMode::Midnight => view! {
-                <NexumKitProvider config=config.clone() theme=MidnightTheme theme_options=theme_options.clone()>
-                    <AppContent
-                        theme_mode=theme_mode
-                        bg_color=bg_color
-                        text_color=text_color
-                        card_bg=card_bg
-                        on_toggle=handle_theme_toggle
-                    />
-                </NexumKitProvider>
-            }.into_any(),
-        }}
+        <NexumKitProvider config=config theme=LightTheme theme_options=theme_options>
+            <AppContent
+                theme_mode=theme_mode
+                set_theme_mode=set_theme_mode
+                bg_color=bg_color
+                text_color=text_color
+                card_bg=card_bg
+            />
+        </NexumKitProvider>
     }
 }
 
 #[component]
 fn AppContent(
     theme_mode: ReadSignal<ThemeMode>,
-    bg_color: Callback<(), &'static str>,
-    text_color: Callback<(), &'static str>,
-    card_bg: Callback<(), &'static str>,
-    on_toggle: UnsyncCallback<leptos::ev::MouseEvent>,
+    set_theme_mode: WriteSignal<ThemeMode>,
+    bg_color: Signal<&'static str>,
+    text_color: Signal<&'static str>,
+    card_bg: Signal<&'static str>,
 ) -> impl IntoView {
+    // Get theme context for reactive theme switching
+    let theme_ctx = theme();
+
     // Toggle for showing ConnectModal footer
     let (show_footer, set_show_footer) = signal(true);
+
+    // Handle theme toggle - updates both theme mode signal and actual theme
+    let handle_theme_toggle = move |_: leptos::ev::MouseEvent| {
+        let next_mode = theme_mode.get().next();
+        set_theme_mode.set(next_mode);
+
+        // Update the actual NexumKit theme
+        match next_mode {
+            ThemeMode::Light => theme_ctx.set_theme(&LightTheme),
+            ThemeMode::Dark => theme_ctx.set_theme(&DarkTheme),
+            ThemeMode::Midnight => theme_ctx.set_theme(&MidnightTheme),
+        }
+    };
 
     view! {
         <div
             class="min-h-screen flex flex-col items-center justify-center gap-6 p-4"
-            style=move || format!("background: {}; transition: background 0.3s ease;", bg_color.run(()))
+            style=move || format!("background: {}; transition: background 0.3s ease;", bg_color.get())
         >
             <div class="text-center space-y-2">
                 <h1
                     class="text-5xl font-bold"
                     style=move || format!(
                         "color: {}; transition: color 0.3s ease;",
-                        text_color.run(())
+                        text_color.get()
                     )
                 >
                     "Nexum-Kit"
                 </h1>
                 <p
                     class="text-lg"
-                    style=move || format!("color: {}; opacity: 0.8;", text_color.run(()))
+                    style=move || format!("color: {}; opacity: 0.8;", text_color.get())
                 >
                     "Lattice Architecture Complete"
                 </p>
@@ -275,13 +280,13 @@ fn AppContent(
                 class="rounded-2xl p-8 shadow-lg max-w-md w-full space-y-4"
                 style=move || format!(
                     "background: {}; transition: background 0.3s ease;",
-                    card_bg.run(())
+                    card_bg.get()
                 )
             >
                 <div class="flex justify-between items-center mb-4">
                     <h2
                         class="text-2xl font-bold"
-                        style=move || format!("color: {};", text_color.run(()))
+                        style=move || format!("color: {};", text_color.get())
                     >
                         "Features Implemented"
                     </h2>
@@ -312,7 +317,7 @@ fn AppContent(
                         <button
                             class="px-3 py-1 rounded-lg text-sm font-medium"
                             style="background: var(--nk-colors-accentColor); color: var(--nk-colors-accentColorForeground);"
-                            on:click=move |ev| on_toggle.run(ev)
+                            on:click=handle_theme_toggle
                         >
                             {move || format!("Theme: {}", theme_mode.get().name())}
                         </button>
@@ -323,7 +328,7 @@ fn AppContent(
                 <div class="flex items-center gap-2 mb-2">
                     <label
                         class="text-sm flex items-center gap-2 cursor-pointer"
-                        style=move || format!("color: {};", text_color.run(()))
+                        style=move || format!("color: {};", text_color.get())
                     >
                         <input
                             type="checkbox"
@@ -336,7 +341,7 @@ fn AppContent(
                 </div>
                 <ul
                     class="space-y-2"
-                    style=move || format!("color: {}; opacity: 0.8;", text_color.run(()))
+                    style=move || format!("color: {}; opacity: 0.8;", text_color.get())
                 >
                     <li>"✅ lattice-core: Framework-agnostic state"</li>
                     <li>"✅ lattice-leptos: Reactive signals & context"</li>
@@ -366,7 +371,7 @@ fn AppContent(
 
                 <p
                     class="text-sm pt-2"
-                    style=move || format!("color: {}; opacity: 0.6;", text_color.run(()))
+                    style=move || format!("color: {}; opacity: 0.6;", text_color.get())
                 >
                     "Click the button to see the modal! 🎉"
                 </p>
@@ -390,7 +395,7 @@ fn AppContent(
 /// Interactive ConnectButton props editor
 #[component]
 fn ConnectButtonPermutations(
-    text_color: Callback<(), &'static str>,
+    text_color: Signal<&'static str>,
 ) -> impl IntoView {
     // Signals for each prop
     let (label, set_label) = signal("Connect Wallet".to_string());
@@ -411,13 +416,13 @@ fn ConnectButtonPermutations(
         <div class="pt-6 space-y-6">
             <h3
                 class="text-xl font-bold"
-                style=move || format!("color: {};", text_color.run(()))
+                style=move || format!("color: {};", text_color.get())
             >
                 "ConnectButton Props Editor"
             </h3>
             <p
                 class="text-sm opacity-70"
-                style=move || format!("color: {};", text_color.run(()))
+                style=move || format!("color: {};", text_color.get())
             >
                 "Adjust props below and see changes instantly"
             </p>
@@ -446,7 +451,7 @@ fn ConnectButtonPermutations(
                 <div class="space-y-2">
                     <label
                         class="text-sm font-semibold block"
-                        style=move || format!("color: {}; opacity: 0.8;", text_color.run(()))
+                        style=move || format!("color: {}; opacity: 0.8;", text_color.get())
                     >
                         "label"
                     </label>
@@ -463,7 +468,7 @@ fn ConnectButtonPermutations(
                 <div class="space-y-2">
                     <label
                         class="text-sm font-semibold block"
-                        style=move || format!("color: {}; opacity: 0.8;", text_color.run(()))
+                        style=move || format!("color: {}; opacity: 0.8;", text_color.get())
                     >
                         "accountStatus"
                     </label>
@@ -496,7 +501,7 @@ fn ConnectButtonPermutations(
                 <div class="space-y-2">
                     <label
                         class="text-sm font-semibold block"
-                        style=move || format!("color: {}; opacity: 0.8;", text_color.run(()))
+                        style=move || format!("color: {}; opacity: 0.8;", text_color.get())
                     >
                         "chainStatus"
                     </label>
@@ -536,7 +541,7 @@ fn ConnectButtonPermutations(
                 <div class="space-y-2">
                     <label
                         class="text-sm font-semibold block"
-                        style=move || format!("color: {}; opacity: 0.8;", text_color.run(()))
+                        style=move || format!("color: {}; opacity: 0.8;", text_color.get())
                     >
                         "showBalance"
                     </label>
@@ -563,7 +568,7 @@ fn ConnectButtonPermutations(
             <div class="space-y-2">
                 <label
                     class="text-sm font-semibold block"
-                    style=move || format!("color: {}; opacity: 0.8;", text_color.run(()))
+                    style=move || format!("color: {}; opacity: 0.8;", text_color.get())
                 >
                     "Code"
                 </label>
@@ -571,7 +576,7 @@ fn ConnectButtonPermutations(
                     class="p-4 rounded-lg text-xs overflow-x-auto"
                     style="background: rgba(0,0,0,0.15); font-family: monospace;"
                 >
-                    <code style=move || format!("color: {};", text_color.run(()))>
+                    <code style=move || format!("color: {};", text_color.get())>
                         {move || {
                             let l = label.get();
                             let a = match account_status.get() {
@@ -607,8 +612,8 @@ r#"<ConnectButton
 /// Demo component for ENS lookups - works without wallet connection
 #[component]
 fn EnsDemo(
-    card_bg: Callback<(), &'static str>,
-    text_color: Callback<(), &'static str>,
+    card_bg: Signal<&'static str>,
+    text_color: Signal<&'static str>,
 ) -> impl IntoView {
     // Predefined addresses with known ENS names
     let known_addresses: Vec<(&'static str, &'static str)> = vec![
@@ -666,19 +671,19 @@ fn EnsDemo(
             class="rounded-2xl p-8 shadow-lg max-w-md w-full space-y-6 mt-6"
             style=move || format!(
                 "background: {}; transition: background 0.3s ease;",
-                card_bg.run(())
+                card_bg.get()
             )
         >
             <h2
                 class="text-2xl font-bold"
-                style=move || format!("color: {};", text_color.run(()))
+                style=move || format!("color: {};", text_color.get())
             >
                 "🔍 ENS Lookup Demo"
             </h2>
 
             <p
                 class="text-sm opacity-70"
-                style=move || format!("color: {};", text_color.run(()))
+                style=move || format!("color: {};", text_color.get())
             >
                 "Try looking up ENS names and addresses - no wallet connection required!"
             </p>
@@ -780,7 +785,7 @@ fn EnsDemo(
                         // ENS Name (with truncation)
                         <p
                             class="text-xl font-bold"
-                            style=move || format!("color: {};", text_color.run(()))
+                            style=move || format!("color: {};", text_color.get())
                         >
                             {move || {
                                 // Show the name from either source, formatted
@@ -794,7 +799,7 @@ fn EnsDemo(
                         // Resolved Address
                         <p
                             class="text-xs font-mono opacity-70 break-all"
-                            style=move || format!("color: {};", text_color.run(()))
+                            style=move || format!("color: {};", text_color.get())
                         >
                             {move || {
                                 resolved_address.data().get()
@@ -849,8 +854,8 @@ fn EnsDemo(
 
 #[component]
 fn DemoSection(
-    card_bg: Callback<(), &'static str>,
-    text_color: Callback<(), &'static str>,
+    card_bg: Signal<&'static str>,
+    text_color: Signal<&'static str>,
 ) -> impl IntoView {
     let state = lattice_state();
     let modal_state = use_modal_state();
@@ -880,13 +885,22 @@ fn DemoSection(
         modal_state.open_chain();
     };
 
-    // State for results
+    // State for signing results
     let (signature_result, set_signature_result) = signal(None::<String>);
     let (typed_signature_result, set_typed_signature_result) = signal(None::<String>);
-    let (balance_result, set_balance_result) = signal(None::<String>);
-    let (vitalik_balance_result, set_vitalik_balance_result) = signal(None::<String>);
-    let (block_number_result, set_block_number_result) = signal(None::<String>);
     let (send_tx_result, set_send_tx_result) = signal(None::<String>);
+
+    // Reactive RPC read queries using context functions
+    let my_balance = balance(Signal::derive(move || address.get())).build();
+    let my_nonce = transaction_count(Signal::derive(move || address.get())).build();
+    let current_block = block_number();
+    let current_gas_price = gas_price();
+
+    // Vitalik's address for demo
+    let vitalik_addr: Address = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045"
+        .parse()
+        .unwrap();
+    let vitalik_balance = balance(Signal::derive(move || Some(vitalik_addr))).build();
 
     // Handler: Personal Sign
     let handle_personal_sign = move |_| {
@@ -997,101 +1011,6 @@ fn DemoSection(
         });
     };
 
-    // Handler: Fetch My Balance
-    let handle_fetch_my_balance = move |_| {
-        // Read values before entering async context
-        let provider = provider.get_untracked();
-        let addr = address.get_untracked();
-
-        if provider.is_none() || addr.is_none() {
-            set_balance_result.set(Some("Not connected".to_string()));
-            return;
-        }
-
-        set_balance_result.set(Some("Fetching...".to_string()));
-        spawn_local(async move {
-            let provider = provider.unwrap();
-            let addr = addr.unwrap();
-            match provider.get_balance(addr).await {
-                Ok(balance) => {
-                    let balance: alloy::primitives::U256 = balance;
-                    let eth_balance = balance.to::<u128>() as f64 / 1e18;
-                    let result = format!("{:.6} ETH", eth_balance);
-                    tracing::info!("My balance: {}", result);
-                    set_balance_result.set(Some(result));
-                }
-                Err(e) => {
-                    let err_msg = format!("Failed: {:?}", e);
-                    tracing::error!("{}", err_msg);
-                    set_balance_result.set(Some(err_msg));
-                }
-            }
-        });
-    };
-
-    // Handler: Fetch Vitalik's Balance
-    let handle_fetch_vitalik_balance = move |_| {
-        // Read values before entering async context
-        let provider = provider.get_untracked();
-
-        if provider.is_none() {
-            set_vitalik_balance_result.set(Some("Not connected".to_string()));
-            return;
-        }
-
-        set_vitalik_balance_result.set(Some("Fetching...".to_string()));
-        spawn_local(async move {
-            let provider = provider.unwrap();
-            // Vitalik's address
-            let vitalik: Address = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045"
-                .parse()
-                .unwrap();
-
-            match provider.get_balance(vitalik).await {
-                Ok(balance) => {
-                    let balance: alloy::primitives::U256 = balance;
-                    let eth_balance = balance.to::<u128>() as f64 / 1e18;
-                    let result = format!("{:.6} ETH", eth_balance);
-                    tracing::info!("vitalik.eth balance: {}", result);
-                    set_vitalik_balance_result.set(Some(result));
-                }
-                Err(e) => {
-                    let err_msg = format!("Failed: {:?}", e);
-                    tracing::error!("{}", err_msg);
-                    set_vitalik_balance_result.set(Some(err_msg));
-                }
-            }
-        });
-    };
-
-    // Handler: Fetch Block Number
-    let handle_fetch_block_number = move |_| {
-        // Read values before entering async context
-        let provider = provider.get_untracked();
-
-        if provider.is_none() {
-            set_block_number_result.set(Some("Not connected".to_string()));
-            return;
-        }
-
-        set_block_number_result.set(Some("Fetching...".to_string()));
-        spawn_local(async move {
-            let provider = provider.unwrap();
-            match provider.get_block_number().await {
-                Ok(block_num) => {
-                    let result = format!("Block #{}", block_num);
-                    tracing::info!("Current {}", result);
-                    set_block_number_result.set(Some(result));
-                }
-                Err(e) => {
-                    let err_msg = format!("Failed: {:?}", e);
-                    tracing::error!("{}", err_msg);
-                    set_block_number_result.set(Some(err_msg));
-                }
-            }
-        });
-    };
-
     // Handler: Send Transaction
     let handle_send_transaction = move |_| {
         // Read values before entering async context
@@ -1187,14 +1106,14 @@ fn DemoSection(
                 class="rounded-2xl p-8 shadow-lg max-w-md w-full space-y-6 mt-6"
                 style=move || format!(
                     "background: {}; transition: background 0.3s ease;",
-                    card_bg.run(())
+                    card_bg.get()
                 )
             >
                 // Account Info Section with ENS
                 <div class="space-y-4">
                     <h2
                         class="text-2xl font-bold"
-                        style=move || format!("color: {};", text_color.run(()))
+                        style=move || format!("color: {};", text_color.get())
                     >
                         "👤 Account Info"
                     </h2>
@@ -1254,7 +1173,7 @@ fn DemoSection(
                                 view! {
                                     <p
                                         class="text-lg font-bold"
-                                        style=move || format!("color: {};", text_color.run(()))
+                                        style=move || format!("color: {};", text_color.get())
                                         title=title
                                     >
                                         {formatted}
@@ -1265,7 +1184,7 @@ fn DemoSection(
                             // Address (truncated)
                             <p
                                 class="text-sm font-mono opacity-70"
-                                style=move || format!("color: {};", text_color.run(()))
+                                style=move || format!("color: {};", text_color.get())
                             >
                                 {move || address.get().map(|addr| {
                                     let addr_str = format!("{:?}", addr);
@@ -1276,7 +1195,7 @@ fn DemoSection(
                             // Chain ID
                             <p
                                 class="text-xs opacity-50"
-                                style=move || format!("color: {};", text_color.run(()))
+                                style=move || format!("color: {};", text_color.get())
                             >
                                 {move || chain.get().map(|c| format!("Chain: {:?}", c)).unwrap_or_default()}
                             </p>
@@ -1297,7 +1216,7 @@ fn DemoSection(
                 <div class="space-y-4 pt-4 border-t" style="border-color: rgba(128,128,128,0.2);">
                     <h2
                         class="text-2xl font-bold"
-                        style=move || format!("color: {};", text_color.run(()))
+                        style=move || format!("color: {};", text_color.get())
                     >
                         "🔐 Wallet Signing"
                     </h2>
@@ -1317,7 +1236,7 @@ fn DemoSection(
                                 class="p-3 rounded-lg text-xs break-all"
                                 style="background: rgba(0,0,0,0.1);"
                             >
-                                <code style=move || format!("color: {};", text_color.run(()))>
+                                <code style=move || format!("color: {};", text_color.get())>
                                     {sig}
                                 </code>
                             </div>
@@ -1339,7 +1258,7 @@ fn DemoSection(
                                 class="p-3 rounded-lg text-xs break-all"
                                 style="background: rgba(0,0,0,0.1);"
                             >
-                                <code style=move || format!("color: {};", text_color.run(()))>
+                                <code style=move || format!("color: {};", text_color.get())>
                                     {sig}
                                 </code>
                             </div>
@@ -1347,80 +1266,173 @@ fn DemoSection(
                     </div>
                 </div>
 
-                // RPC Read Section
+                // RPC Read Section - Reactive queries using context functions
+                <div class="space-y-4 pt-4 border-t" style="border-color: rgba(128,128,128,0.2);">
+                    <div class="flex justify-between items-center">
+                        <h2
+                            class="text-2xl font-bold"
+                            style=move || format!("color: {};", text_color.get())
+                        >
+                            "📡 RPC Read Operations"
+                        </h2>
+                        <span
+                            class="text-xs px-2 py-1 rounded-full font-medium"
+                            style="background: var(--nk-colors-accentColor); color: var(--nk-colors-accentColorForeground);"
+                        >
+                            {move || chain.get().map(|c| format!("{:?}", c)).unwrap_or_else(|| "Unknown".to_string())}
+                        </span>
+                    </div>
+                    <p
+                        class="text-sm opacity-70"
+                        style=move || format!("color: {};", text_color.get())
+                    >
+                        "Values update automatically when chain or account changes"
+                    </p>
+
+                    // My Balance
+                    <div class="flex justify-between items-center p-3 rounded-lg" style="background: rgba(0,0,0,0.1);">
+                        <span
+                            class="text-sm font-medium"
+                            style=move || format!("color: {};", text_color.get())
+                        >
+                            "My Balance"
+                        </span>
+                        <span
+                            class="text-sm font-mono"
+                            style=move || format!("color: {};", text_color.get())
+                        >
+                            {move || {
+                                let symbol = native_symbol(chain.get());
+                                if my_balance.is_loading() {
+                                    "Loading...".to_string()
+                                } else if let Some(bal) = my_balance.data().get() {
+                                    let amount = bal.to::<u128>() as f64 / 1e18;
+                                    format!("{:.6} {}", amount, symbol)
+                                } else if my_balance.error().get().is_some() {
+                                    "Error".to_string()
+                                } else {
+                                    "-".to_string()
+                                }
+                            }}
+                        </span>
+                    </div>
+
+                    // My Nonce (Transaction Count)
+                    <div class="flex justify-between items-center p-3 rounded-lg" style="background: rgba(0,0,0,0.1);">
+                        <span
+                            class="text-sm font-medium"
+                            style=move || format!("color: {};", text_color.get())
+                        >
+                            "My Nonce"
+                        </span>
+                        <span
+                            class="text-sm font-mono"
+                            style=move || format!("color: {};", text_color.get())
+                        >
+                            {move || {
+                                if my_nonce.is_loading() {
+                                    "Loading...".to_string()
+                                } else if let Some(nonce) = my_nonce.data().get() {
+                                    format!("{}", nonce)
+                                } else if my_nonce.error().get().is_some() {
+                                    "Error".to_string()
+                                } else {
+                                    "-".to_string()
+                                }
+                            }}
+                        </span>
+                    </div>
+
+                    // Vitalik's Balance (on current chain)
+                    <div class="flex justify-between items-center p-3 rounded-lg" style="background: rgba(0,0,0,0.1);">
+                        <span
+                            class="text-sm font-medium"
+                            style=move || format!("color: {};", text_color.get())
+                        >
+                            "vitalik.eth"
+                        </span>
+                        <span
+                            class="text-sm font-mono"
+                            style=move || format!("color: {};", text_color.get())
+                        >
+                            {move || {
+                                let symbol = native_symbol(chain.get());
+                                if vitalik_balance.is_loading() {
+                                    "Loading...".to_string()
+                                } else if let Some(bal) = vitalik_balance.data().get() {
+                                    let amount = bal.to::<u128>() as f64 / 1e18;
+                                    format!("{:.6} {}", amount, symbol)
+                                } else if vitalik_balance.error().get().is_some() {
+                                    "Error".to_string()
+                                } else {
+                                    "-".to_string()
+                                }
+                            }}
+                        </span>
+                    </div>
+
+                    // Current Block Number
+                    <div class="flex justify-between items-center p-3 rounded-lg" style="background: rgba(0,0,0,0.1);">
+                        <span
+                            class="text-sm font-medium"
+                            style=move || format!("color: {};", text_color.get())
+                        >
+                            "Block Number"
+                        </span>
+                        <span
+                            class="text-sm font-mono"
+                            style=move || format!("color: {};", text_color.get())
+                        >
+                            {move || {
+                                if current_block.is_loading() {
+                                    "Loading...".to_string()
+                                } else if let Some(block) = current_block.data().get() {
+                                    format!("#{}", block)
+                                } else if current_block.error().get().is_some() {
+                                    "Error".to_string()
+                                } else {
+                                    "-".to_string()
+                                }
+                            }}
+                        </span>
+                    </div>
+
+                    // Current Gas Price
+                    <div class="flex justify-between items-center p-3 rounded-lg" style="background: rgba(0,0,0,0.1);">
+                        <span
+                            class="text-sm font-medium"
+                            style=move || format!("color: {};", text_color.get())
+                        >
+                            "Gas Price"
+                        </span>
+                        <span
+                            class="text-sm font-mono"
+                            style=move || format!("color: {};", text_color.get())
+                        >
+                            {move || {
+                                if current_gas_price.is_loading() {
+                                    "Loading...".to_string()
+                                } else if let Some(price) = current_gas_price.data().get() {
+                                    let gwei = price as f64 / 1e9;
+                                    format!("{:.2} Gwei", gwei)
+                                } else if current_gas_price.error().get().is_some() {
+                                    "Error".to_string()
+                                } else {
+                                    "-".to_string()
+                                }
+                            }}
+                        </span>
+                    </div>
+                </div>
+
+                // RPC Write Section
                 <div class="space-y-4 pt-4 border-t" style="border-color: rgba(128,128,128,0.2);">
                     <h2
                         class="text-2xl font-bold"
-                        style=move || format!("color: {};", text_color.run(()))
+                        style=move || format!("color: {};", text_color.get())
                     >
-                        "📡 RPC Read Operations"
+                        "✍️ RPC Write Operations"
                     </h2>
-
-                    <div class="flex flex-col gap-2">
-                        <button
-                            class="px-4 py-2 rounded-lg font-medium text-sm"
-                            style="background: var(--nk-colors-accentColor); color: var(--nk-colors-accentColorForeground);"
-                            on:click=handle_fetch_my_balance
-                            disabled=move || status.get() == ConnectionStatus::Connecting
-                        >
-                            "Get My Balance"
-                        </button>
-
-                        {move || balance_result.get().map(|result| view! {
-                            <div
-                                class="p-3 rounded-lg text-sm"
-                                style="background: rgba(0,0,0,0.1);"
-                            >
-                                <span style=move || format!("color: {};", text_color.run(()))>
-                                    {result}
-                                </span>
-                            </div>
-                        })}
-                    </div>
-
-                    <div class="flex flex-col gap-2">
-                        <button
-                            class="px-4 py-2 rounded-lg font-medium text-sm"
-                            style="background: var(--nk-colors-accentColor); color: var(--nk-colors-accentColorForeground);"
-                            on:click=handle_fetch_vitalik_balance
-                            disabled=move || status.get() == ConnectionStatus::Connecting
-                        >
-                            "Get vitalik.eth Balance"
-                        </button>
-
-                        {move || vitalik_balance_result.get().map(|result| view! {
-                            <div
-                                class="p-3 rounded-lg text-sm"
-                                style="background: rgba(0,0,0,0.1);"
-                            >
-                                <span style=move || format!("color: {};", text_color.run(()))>
-                                    {result}
-                                </span>
-                            </div>
-                        })}
-                    </div>
-
-                    <div class="flex flex-col gap-2">
-                        <button
-                            class="px-4 py-2 rounded-lg font-medium text-sm"
-                            style="background: var(--nk-colors-accentColor); color: var(--nk-colors-accentColorForeground);"
-                            on:click=handle_fetch_block_number
-                            disabled=move || status.get() == ConnectionStatus::Connecting
-                        >
-                            "Get Current Block Number"
-                        </button>
-
-                        {move || block_number_result.get().map(|result| view! {
-                            <div
-                                class="p-3 rounded-lg text-sm"
-                                style="background: rgba(0,0,0,0.1);"
-                            >
-                                <span style=move || format!("color: {};", text_color.run(()))>
-                                    {result}
-                                </span>
-                            </div>
-                        })}
-                    </div>
 
                     <div class="flex flex-col gap-2">
                         <button
@@ -1437,7 +1449,7 @@ fn DemoSection(
                                 class="p-3 rounded-lg text-sm break-all"
                                 style="background: rgba(0,0,0,0.1);"
                             >
-                                <span style=move || format!("color: {};", text_color.run(()))>
+                                <span style=move || format!("color: {};", text_color.get())>
                                     {result}
                                 </span>
                             </div>
