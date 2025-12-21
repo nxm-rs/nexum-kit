@@ -7,11 +7,11 @@
 //! # Usage
 //!
 //! ```ignore
-//! use std::rc::Rc;
+//! use std::sync::Arc;
 //! use lattice_core::connector::ConnectorState;
 //!
-//! // Create state wrapped in Rc for shared ownership
-//! let state = Rc::new(ConnectorState::new());
+//! // Create state wrapped in Arc for shared ownership
+//! let state = Arc::new(ConnectorState::new());
 //!
 //! // Subscribe to changes
 //! state.subscribe(Box::new(|| {
@@ -23,7 +23,6 @@
 //! ```
 
 use std::cell::RefCell;
-use std::rc::Rc;
 use std::sync::Arc;
 
 use alloy::primitives::Address;
@@ -40,7 +39,7 @@ use crate::DynProvider;
 pub type StateChangeCallback = Box<dyn Fn()>;
 
 /// RPC URL resolver function type.
-pub type RpcUrlResolver = Rc<dyn Fn(Chain) -> Option<String>>;
+pub type RpcUrlResolver = Arc<dyn Fn(Chain) -> Option<String>>;
 
 /// Default cache size for RPC responses.
 const DEFAULT_CACHE_SIZE: u32 = 1000;
@@ -78,7 +77,7 @@ pub struct ConnectorState {
     cache_layer: CacheLayer,
     dedup_layer: DeduplicationProviderLayer,
     rpc_url_resolver: RefCell<Option<RpcUrlResolver>>,
-    storage: RefCell<Option<Rc<dyn Storage>>>,
+    storage: RefCell<Option<Arc<dyn Storage>>>,
 }
 
 impl ConnectorState {
@@ -102,13 +101,13 @@ impl ConnectorState {
     /// Set the RPC URL resolver function.
     pub fn set_rpc_url_resolver<F>(&self, resolver: F)
     where
-        F: Fn(Chain) -> Option<String> + 'static,
+        F: Fn(Chain) -> Option<String> + Send + Sync + 'static,
     {
-        *self.rpc_url_resolver.borrow_mut() = Some(Rc::new(resolver));
+        *self.rpc_url_resolver.borrow_mut() = Some(Arc::new(resolver));
     }
 
     /// Set the storage implementation.
-    pub fn set_storage(&self, storage: Rc<dyn Storage>) {
+    pub fn set_storage(&self, storage: Arc<dyn Storage>) {
         *self.storage.borrow_mut() = Some(storage);
     }
 
@@ -185,14 +184,14 @@ impl ConnectorState {
 }
 
 impl ConnectorState {
-    // --- Connection Methods (take Rc<Self> for event listener setup) ---
+    // --- Connection Methods (take Arc<Self> for event listener setup) ---
 
     /// Connect to an account via a connector.
     ///
-    /// Takes `Rc<Self>` to allow event listeners to capture a reference
+    /// Takes `Arc<Self>` to allow event listeners to capture a reference
     /// for updating state when wallet events occur.
     pub async fn connect(
-        self: Rc<Self>,
+        self: Arc<Self>,
         connector: Arc<dyn Connector>,
     ) -> Result<(), LatticeError> {
         // Check if already connecting
@@ -239,9 +238,9 @@ impl ConnectorState {
 
     /// Attempt silent reconnection (for auto-reconnect).
     ///
-    /// Takes `Rc<Self>` to allow event listeners to capture a reference.
+    /// Takes `Arc<Self>` to allow event listeners to capture a reference.
     pub async fn reconnect(
-        self: Rc<Self>,
+        self: Arc<Self>,
         connector: Arc<dyn Connector>,
     ) -> Result<(), LatticeError> {
         tracing::info!("Attempting silent reconnection to: {}", connector.metadata().name);
@@ -275,7 +274,7 @@ impl ConnectorState {
 
     /// Finalize a successful connection.
     async fn finalize_connection(
-        self: Rc<Self>,
+        self: Arc<Self>,
         connector: Arc<dyn Connector>,
         address: Address,
     ) -> Result<(), LatticeError> {
@@ -305,7 +304,7 @@ impl ConnectorState {
             .connect_http(url)
             .erased();
 
-        // Set up event listeners (pass Rc<Self> so callbacks can update state)
+        // Set up event listeners (pass Arc<Self> so callbacks can update state)
         self.clone().setup_event_listeners(&connector);
 
         // Persist connector ID for auto-reconnect
@@ -361,7 +360,7 @@ impl ConnectorState {
     }
 
     /// Set up event listeners on the connector.
-    fn setup_event_listeners(self: Rc<Self>, connector: &Arc<dyn Connector>) {
+    fn setup_event_listeners(self: Arc<Self>, connector: &Arc<dyn Connector>) {
         let cache_layer = self.cache_layer.clone();
         let dedup_layer = self.dedup_layer.clone();
 
