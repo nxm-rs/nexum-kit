@@ -5,7 +5,7 @@ use alloy::primitives::Address;
 use alloy::providers::ProviderBuilder;
 use leptos::prelude::*;
 
-use crate::query::{query, EthQueryKey, QueryError, QueryOptions, QueryState};
+use crate::query::{query, EthQueryKey, LeptosQueryState, QueryError, QueryOptions};
 
 /// Default mainnet RPC URL for ENS resolution.
 /// ENS only works on mainnet, so we need a mainnet endpoint regardless of connected chain.
@@ -58,7 +58,7 @@ fn create_mainnet_provider() -> impl alloy::providers::Provider {
 /// - **Stale time**: 5 minutes (ENS names rarely change)
 /// - **Cache time**: 1 hour
 /// - **Refetch on focus**: Disabled
-pub fn ens_name(address: Signal<Option<Address>>) -> QueryState<String> {
+pub fn ens_name(address: Signal<Option<Address>>) -> LeptosQueryState<String> {
     let address = address;
 
     query(
@@ -128,7 +128,7 @@ pub fn ens_name(address: Signal<Option<Address>>) -> QueryState<String> {
 /// - **Stale time**: 5 minutes
 /// - **Cache time**: 1 hour
 /// - **Refetch on focus**: Disabled
-pub fn ens_address(name: Signal<Option<String>>) -> QueryState<Address> {
+pub fn ens_address(name: Signal<Option<String>>) -> LeptosQueryState<Address> {
     let name = name;
 
     query(
@@ -219,7 +219,7 @@ pub fn ens_address(name: Signal<Option<String>>) -> QueryState<Address> {
 /// - **Stale time**: 10 minutes
 /// - **Cache time**: 1 hour
 /// - **Refetch on focus**: Disabled
-pub fn ens_avatar(address: Signal<Option<Address>>) -> QueryState<String> {
+pub fn ens_avatar(address: Signal<Option<Address>>) -> LeptosQueryState<String> {
     use std::time::Duration;
 
     let address = address;

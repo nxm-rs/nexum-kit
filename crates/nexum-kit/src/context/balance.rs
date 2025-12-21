@@ -4,7 +4,7 @@ use alloy::primitives::{Address, U256};
 use alloy::providers::Provider;
 use leptos::prelude::*;
 
-use crate::query::{query, EthQueryKey, QueryError, QueryOptions, QueryState};
+use crate::query::{query, EthQueryKey, LeptosQueryState, QueryError, QueryOptions};
 use crate::state::account_state;
 
 /// Get the balance for an address on the current chain.
@@ -60,7 +60,7 @@ use crate::state::account_state;
 ///
 /// The balance is keyed by `(chain_id, address)`, so switching chains or
 /// addresses will fetch fresh data.
-pub fn balance(address: Signal<Option<Address>>) -> QueryState<U256> {
+pub fn balance(address: Signal<Option<Address>>) -> LeptosQueryState<U256> {
     let address = address;
     let state = account_state();
 
@@ -118,7 +118,7 @@ pub fn balance_on_chain(
     address: Signal<Option<Address>>,
     chain_id: u64,
     rpc_url: &'static str,
-) -> QueryState<U256> {
+) -> LeptosQueryState<U256> {
     use alloy::providers::ProviderBuilder;
 
     let address = address;
