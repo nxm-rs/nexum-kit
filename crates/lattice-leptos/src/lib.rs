@@ -54,6 +54,7 @@
 pub mod context;
 mod provider;
 mod state;
+mod subscribers;
 
 use std::future::Future;
 
@@ -63,6 +64,7 @@ use wasm_bindgen_futures::spawn_local;
 use lattice_query::{QueryCache, QueryError, QueryKey, QueryOptions, MemoryStorage};
 
 pub use state::LeptosQueryState;
+pub use subscribers::FetchSubscribers;
 
 // Re-export provider types (Leptos-specific)
 pub use provider::{
@@ -124,6 +126,18 @@ pub fn provide_query_cache<K: QueryKey>() -> LeptosQueryCache<K> {
     cache
 }
 
+/// Get or create FetchSubscribers from Leptos context.
+///
+/// This lazily creates subscribers on first use and shares them via context.
+/// No external setup required.
+fn fetch_subscribers<K: QueryKey>() -> FetchSubscribers<K> {
+    use_context::<FetchSubscribers<K>>().unwrap_or_else(|| {
+        let subscribers = FetchSubscribers::new();
+        provide_context(subscribers.clone());
+        subscribers
+    })
+}
+
 /// Create a cached query with automatic fetching and stale-while-revalidate.
 ///
 /// This is the primary way to fetch data in lattice-leptos. It handles:
@@ -167,6 +181,7 @@ where
     Fut: Future<Output = Result<T, QueryError>> + 'static,
 {
     let cache = query_cache::<K>();
+    let subscribers = fetch_subscribers::<K>();
 
     // Create signals for the query state
     let data = RwSignal::new(None::<T>);
@@ -174,9 +189,21 @@ where
     let is_stale = RwSignal::new(false);
     let error = RwSignal::new(None::<QueryError>);
 
-    // Store options and cache for use in closures
+    // SYNC: Check cache immediately on creation to populate data without waiting for Effect
+    // This is critical for components created inside reactive closures where Effects
+    // might not run immediately or in the expected reactive context
+    if let Some(key) = key_fn() {
+        if let Some(entry) = cache.get::<T>(&key) {
+            tracing::debug!(target: "lattice_leptos::query", "sync cache hit on creation");
+            data.set(Some(entry.data.clone()));
+            is_stale.set(entry.is_stale());
+        }
+    }
+
+    // Store options, cache, and subscribers for use in closures
     let options_stored = StoredValue::new(options);
     let cache_stored = StoredValue::new(cache);
+    let subscribers_stored = StoredValue::new(subscribers);
 
     // Create the refetch callback
     let refetch = Callback::new({
@@ -190,11 +217,31 @@ where
             };
 
             let cache = cache_stored.get_value();
+            let subscribers = subscribers_stored.get_value();
             let options = options_stored.get_value();
 
-            // Deduplication: skip if already fetching this key
+            // Deduplication: if already fetching this key, subscribe to be notified when done
             if cache.is_fetching(&key) {
-                tracing::debug!(target: "lattice_leptos::query", "deduplicated");
+                tracing::debug!(target: "lattice_leptos::query", "deduplicated, subscribing to in-flight request");
+                is_fetching.set(true);
+
+                // Subscribe to be notified when the original fetch completes
+                // The callback reads from cache (no data passed through) to get the result
+                let cache_for_callback = cache.clone();
+                let key_for_callback = key.clone();
+                subscribers.subscribe(key, move || {
+                    // Read result from cache
+                    if let Some(entry) = cache_for_callback.get::<T>(&key_for_callback) {
+                        tracing::debug!(target: "lattice_leptos::query", "subscriber received data from cache");
+                        data.set(Some(entry.data.clone()));
+                        error.set(None);
+                        is_stale.set(entry.is_stale());
+                    } else {
+                        // Original request failed or didn't cache - check if still no data
+                        tracing::debug!(target: "lattice_leptos::query", "subscriber: no data in cache after notification");
+                    }
+                    is_fetching.set(false);
+                });
                 return;
             }
 
@@ -227,6 +274,9 @@ where
                 // Mark fetch complete
                 cache.mark_complete(&key_clone);
                 is_fetching.set(false);
+
+                // Notify all subscribers waiting for this key
+                subscribers.notify(&key_clone);
             });
         }
     });
