@@ -2,7 +2,7 @@ use leptos::prelude::*;
 use crate::state::modal::use_modal_state;
 use crate::context::balance;
 use lattice_leptos::{lattice_state, QueryState, QueryStateExt};
-use lattice_core::U256;
+use lattice_core::{Address, U256};
 use crate::utils::format::format_address;
 use crate::utils::chains::get_chain_info;
 
@@ -101,33 +101,11 @@ pub fn ConnectButton(
     let modal_state = use_modal_state();
     let state = lattice_state();
 
-    // Reactive balance query - auto-updates on address/chain changes
-    let balance_query = balance(Signal::derive(move || state.address.get())).build();
-
-    // Ensure balance is fetched when component mounts or chain/address changes
-    // This is needed because Effects created inside components that are inside
-    // reactive closures may not trigger correctly on their own.
-    Effect::new({
-        let state = state.clone();
-        move |_| {
-            // Track address and chain to trigger refetch when they change
-            let addr = state.address.get();
-            let chain = state.chain.get();
-
-            // Only refetch if we have an address (connected)
-            if addr.is_some() {
-                tracing::debug!(
-                    target: "nexum_kit::connect_button",
-                    chain_id = ?chain.map(|c| c.id()),
-                    "triggering balance refetch"
-                );
-                balance_query.refetch();
-            }
-        }
-    });
+    // Create balance query using the wallet address
+    let address_signal: Signal<Option<Address>> = state.address.into();
+    let balance_query = balance(address_signal).build();
 
     // Derive display string from balance query
-    // Explicitly track chain, is_fetching, and data for proper reactivity
     let balance_display = Signal::derive(move || {
         let chain = state.chain.get();
         let symbol = chain
