@@ -18,7 +18,7 @@ use alloy::network::Ethereum;
 use alloy::primitives::Address;
 use alloy::providers::{Provider, RootProvider};
 use alloy_chains::Chain;
-use alloy_eip1193::WalletLayer;
+use alloy_eip1193::{Eip1193Layer, Eip1193Signer};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use std::fmt::Debug;
@@ -89,8 +89,16 @@ pub trait IntoAlloyProvider: Debug + Send + Sync {
     /// Create a [`RootProvider<Ethereum>`] for blockchain operations.
     fn provider(&self) -> RootProvider<Ethereum>;
 
-    /// Create a [`WalletLayer`] for use with `ProviderBuilder`.
-    fn wallet_layer(&self) -> WalletLayer;
+    /// Create an [`Eip1193Layer`] for use with `ProviderBuilder`.
+    fn eip1193_layer(&self) -> Eip1193Layer;
+
+    /// Create a signer for message signing.
+    ///
+    /// Returns `None` for connectors that don't support direct signing
+    /// (e.g., WalletConnect which handles signing differently).
+    fn signer(&self, _address: Address) -> Option<Eip1193Signer> {
+        None
+    }
 }
 
 /// Connector metadata and availability.

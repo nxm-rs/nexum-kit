@@ -28,6 +28,7 @@ use std::sync::Arc;
 use alloy::primitives::Address;
 use alloy::providers::{Provider, ProviderBuilder};
 use alloy_chains::Chain;
+use alloy_eip1193::Eip1193Signer;
 
 use super::{ConnectInfo, Connector, DisconnectInfo};
 use crate::provider::{CacheLayer, DeduplicationProviderLayer};
@@ -51,6 +52,7 @@ struct ConnectorStateInner {
     chain: Option<Chain>,
     connector: Option<Arc<dyn Connector>>,
     provider: Option<DynProvider>,
+    signer: Option<Eip1193Signer>,
     error: Option<LatticeError>,
 }
 
@@ -62,6 +64,7 @@ impl Default for ConnectorStateInner {
             chain: None,
             connector: None,
             provider: None,
+            signer: None,
             error: None,
         }
     }
@@ -159,6 +162,14 @@ impl ConnectorState {
     /// Get the current error.
     pub fn error(&self) -> Option<LatticeError> {
         self.inner.borrow().error.clone()
+    }
+
+    /// Get the current signer for message signing.
+    ///
+    /// Returns the EIP-1193 signer that can be used with alloy's `Signer` trait
+    /// for `personal_sign`, `eth_sign`, and `eth_signTypedData_v4`.
+    pub fn signer(&self) -> Option<Eip1193Signer> {
+        self.inner.borrow().signer.clone()
     }
 
     /// Get the current connector's ID, if connected.
@@ -291,7 +302,7 @@ impl ConnectorState {
 
         tracing::info!("Using RPC: {} for {:?}", rpc_url, chain);
 
-        let wallet_layer = connector.wallet_layer();
+        let eip1193_layer = connector.eip1193_layer();
         let url: reqwest::Url = rpc_url
             .parse()
             .map_err(|e| LatticeError::provider(format!("Invalid RPC URL: {}", e)))?;
@@ -300,7 +311,7 @@ impl ConnectorState {
         let provider = ProviderBuilder::new()
             .layer(self.dedup_layer.clone())
             .layer(self.cache_layer.clone())
-            .layer(wallet_layer)
+            .layer(eip1193_layer)
             .connect_http(url)
             .erased();
 
@@ -314,6 +325,9 @@ impl ConnectorState {
             tracing::debug!("Saved last connector: {}", connector_id);
         }
 
+        // Create signer for message signing (if connector supports it)
+        let signer = connector.signer(address);
+
         // Update state
         {
             let mut inner = self.inner.borrow_mut();
@@ -321,6 +335,7 @@ impl ConnectorState {
             inner.chain = Some(chain);
             inner.connector = Some(connector);
             inner.provider = Some(provider);
+            inner.signer = signer;
             inner.status = ConnectionStatus::Connected;
         }
         self.notify();
@@ -351,6 +366,7 @@ impl ConnectorState {
             inner.chain = None;
             inner.connector = None;
             inner.provider = None;
+            inner.signer = None;
             inner.error = None;
             inner.status = ConnectionStatus::Disconnected;
         }
@@ -378,6 +394,7 @@ impl ConnectorState {
                 inner.chain = None;
                 inner.connector = None;
                 inner.provider = None;
+                inner.signer = None;
                 inner.status = ConnectionStatus::Disconnected;
             }
             state.notify();
@@ -399,11 +416,11 @@ impl ConnectorState {
 
             if let Some(rpc_url) = rpc_url {
                 if let Ok(url) = rpc_url.parse::<reqwest::Url>() {
-                    let wallet_layer = connector_for_chain.wallet_layer();
+                    let eip1193_layer = connector_for_chain.eip1193_layer();
                     let new_provider = ProviderBuilder::new()
                         .layer(dedup_layer.clone())
                         .layer(cache_layer.clone())
-                        .layer(wallet_layer)
+                        .layer(eip1193_layer)
                         .connect_http(url)
                         .erased();
                     state.inner.borrow_mut().provider = Some(new_provider);
@@ -430,6 +447,7 @@ impl ConnectorState {
                 inner.chain = None;
                 inner.connector = None;
                 inner.provider = None;
+                inner.signer = None;
                 inner.status = ConnectionStatus::Disconnected;
             }
             state.notify();

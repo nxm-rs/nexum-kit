@@ -6,7 +6,7 @@ use alloy::network::Ethereum;
 use alloy::primitives::Address;
 use alloy::providers::RootProvider;
 use alloy_chains::Chain;
-use alloy_eip1193::{Eip1193Transport, WalletLayer, ext::Eip1193};
+use alloy_eip1193::{Eip1193, Eip1193Layer, Eip1193Signer, Eip1193Transport};
 use async_trait::async_trait;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
@@ -216,8 +216,12 @@ impl<T: Eip1193Connector> IntoAlloyProvider for T {
         RootProvider::new(transport.into_client())
     }
 
-    fn wallet_layer(&self) -> WalletLayer {
-        WalletLayer::new(self.js_provider().clone())
+    fn eip1193_layer(&self) -> Eip1193Layer {
+        Eip1193Layer::new(self.js_provider().clone())
+    }
+
+    fn signer(&self, address: Address) -> Option<Eip1193Signer> {
+        Some(Eip1193Signer::new(self.js_provider().clone(), address))
     }
 }
 
