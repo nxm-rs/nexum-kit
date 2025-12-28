@@ -14,6 +14,7 @@ use lattice_core::{
 };
 use alloy::primitives::Address;
 use alloy_chains::Chain;
+use alloy_eip1193::Eip1193Signer;
 
 /// Leptos-specific wallet state with reactive signals.
 ///
@@ -142,6 +143,24 @@ impl LatticeState {
     /// Disconnect from the current account.
     pub async fn disconnect(&self) -> Result<(), LatticeError> {
         self.inner.disconnect().await
+    }
+
+    /// Get the signer for message signing.
+    ///
+    /// Returns an `Eip1193Signer` that implements alloy's `Signer` trait.
+    /// Use this for SIWE (Sign-In with Ethereum) authentication and other
+    /// message signing operations.
+    ///
+    /// # Example
+    ///
+    /// ```ignore
+    /// use alloy::signers::Signer;
+    ///
+    /// let signer = lattice.signer()?;
+    /// let signature = signer.sign_message(b"Hello").await?;
+    /// ```
+    pub fn signer(&self) -> Option<Eip1193Signer> {
+        self.inner.signer()
     }
 
     // --- Reactive Helpers ---

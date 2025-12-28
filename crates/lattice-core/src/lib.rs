@@ -2,6 +2,7 @@
 //!
 //! Lattice-core provides:
 //! - [`state`]: Connection status, errors, and wallet state trait
+//! - [`auth`]: SIWE authentication types and adapter trait
 //! - [`config`]: Chain and lattice configuration
 //! - [`connector`]: Wallet connector traits
 //! - [`storage`]: Persistence traits
@@ -12,6 +13,7 @@
 //! Framework crates (like `lattice-leptos`) provide reactive implementations.
 
 mod query_key;
+pub mod auth;
 pub mod config;
 pub mod connector;
 pub mod provider;
@@ -26,6 +28,9 @@ pub use queries::{BalanceArgs, BlockArgs, BlockTransactionCountArgs, BytecodeArg
 
 // Re-export state types
 pub use state::{ConnectionStatus, LatticeError, AccountState};
+
+// Re-export auth types
+pub use auth::{AuthenticationStatus, AuthenticationAdapter, CreateMessageArgs, AuthError, SiweMessage};
 
 // Re-export config types
 pub use config::{ChainConfig, LatticeConfig, LatticeConfigBuilder};

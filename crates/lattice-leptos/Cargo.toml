@@ -13,9 +13,11 @@ categories = ["web-programming", "wasm"]
 [dependencies]
 lattice-core = { path = "../lattice-core" }
 lattice-query = { path = "../lattice-query" }
+alloy-eip1193 = { path = "../alloy-eip1193" }
 leptos.workspace = true
 alloy = { workspace = true, features = ["provider-http", "ens", "sol-types", "rpc-types", "signers"] }
 alloy-chains = "0.2"
+async-trait = "0.1"
 wasm-bindgen-futures = "0.4"
 tracing.workspace = true
 getrandom.workspace = true

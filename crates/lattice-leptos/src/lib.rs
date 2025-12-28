@@ -51,6 +51,7 @@
 //! }
 //! ```
 
+pub mod auth;
 pub mod context;
 mod provider;
 mod state;
@@ -79,6 +80,10 @@ pub use lattice_core::{
     LatticeConfig, LatticeConfigBuilder, ChainConfig,
     ConnectionStatus, LatticeError, AccountState,
 };
+
+// Re-export auth types
+pub use lattice_core::auth::{AuthenticationStatus, AuthenticationAdapter, CreateMessageArgs, AuthError, SiweMessage};
+pub use auth::{AuthenticationProvider, AuthContext, auth_context, try_auth_context, auth_status, is_authenticated, is_auth_loading, is_unauthenticated, sign_in, sign_out};
 
 // Re-export core types for convenience
 pub use lattice_core::{Provider, Address, Chain, U256, DynProvider};
