@@ -14,12 +14,50 @@ use nexum_kit::QueryStateExt;
 use nexum_kit::utils::{format_ens, emoji_avatar_for_address};
 use nexum_kit::theme::{LightTheme, DarkTheme, MidnightTheme, ThemeOptions, BorderRadius, FontStack, OverlayBlur};
 use nexum_kit::config::{chains, ConnectorGroup};
-use nexum_kit::{MetaMaskConnector};
+use nexum_kit::{MetaMaskConnector, AuthenticationProvider, AuthenticationStatus, SiweAdapter, SiweBackend, AuthError, auth_status, is_authenticated};
 use alloy::signers::Signer;
 use alloy::dyn_abi::eip712::TypedData;
 use alloy::primitives::Address;
 use alloy::providers::Provider;
 use alloy_eip1193::prelude::*;
+
+/// Mock SIWE backend for demo purposes.
+/// In a real app, this would call your authentication server.
+#[derive(Clone)]
+struct MockSiweBackend;
+
+#[async_trait::async_trait(?Send)]
+impl SiweBackend for MockSiweBackend {
+    async fn get_nonce(&self) -> Result<String, AuthError> {
+        // Generate a simple random nonce (in production, this comes from your server)
+        // Using timestamp + random bytes for uniqueness
+        let timestamp = js_sys::Date::now() as u64;
+        let random = js_sys::Math::random();
+        Ok(format!("{:x}{:x}", timestamp, (random * 1e16) as u64))
+    }
+
+    async fn verify(&self, message: &str, signature: &str) -> Result<bool, AuthError> {
+        // In a real app, the server would verify the signature
+        // For demo, we just log and accept
+        tracing::info!(target: "mock_siwe", "Verifying SIWE message");
+        tracing::debug!(target: "mock_siwe", message = %message, signature = %signature);
+
+        // Simulate server verification delay
+        gloo_timers::future::sleep(std::time::Duration::from_millis(500)).await;
+
+        Ok(true)
+    }
+
+    async fn sign_out(&self) -> Result<(), AuthError> {
+        tracing::info!(target: "mock_siwe", "Signed out");
+        Ok(())
+    }
+
+    async fn get_session(&self) -> Result<Option<String>, AuthError> {
+        // Mock backend has no persistent session
+        Ok(None)
+    }
+}
 
 const LOG_LEVEL_STORAGE_KEY: &str = "nexum_kit_log_level";
 
@@ -213,15 +251,32 @@ fn App() -> impl IntoView {
         overlay_blur: OverlayBlur::Small, // Enable blur on modal backdrop
     };
 
+    // Create SIWE adapter with mock backend
+    let siwe_adapter = SiweAdapter::builder()
+        .domain_str("localhost")
+        .uri_str("http://localhost:3000")
+        .statement("Sign in to NexumKit Demo")
+        .backend(MockSiweBackend)
+        .build();
+
+    // Authentication status signal (owned by App, shared with AuthenticationProvider)
+    let auth_status_signal = RwSignal::new(AuthenticationStatus::Unauthenticated);
+
     view! {
         <NexumKitProvider config=config theme=LightTheme theme_options=theme_options>
-            <AppContent
-                theme_mode=theme_mode
-                set_theme_mode=set_theme_mode
-                bg_color=bg_color
-                text_color=text_color
-                card_bg=card_bg
-            />
+            <AuthenticationProvider
+                adapter=siwe_adapter
+                status=Signal::from(auth_status_signal)
+                status_writer=auth_status_signal.write_only()
+            >
+                <AppContent
+                    theme_mode=theme_mode
+                    set_theme_mode=set_theme_mode
+                    bg_color=bg_color
+                    text_color=text_color
+                    card_bg=card_bg
+                />
+            </AuthenticationProvider>
         </NexumKitProvider>
     }
 }
@@ -349,7 +404,11 @@ fn AppContent(
                     <li>"✅ ENS resolution (name, avatar, address)"</li>
                     <li>"✅ Auto-reconnect on page reload"</li>
                     <li>"✅ Light, Dark & Midnight themes"</li>
+                    <li>"✅ SIWE Authentication (Sign-In with Ethereum)"</li>
                 </ul>
+
+                // Authentication status indicator
+                <AuthStatusBadge text_color=text_color />
 
                 <div class="pt-4">
                     <ConnectButton />
@@ -605,6 +664,61 @@ r#"<ConnectButton
                     </code>
                 </pre>
             </div>
+        </div>
+    }
+}
+
+/// Authentication status badge component
+#[component]
+fn AuthStatusBadge(
+    text_color: Signal<&'static str>,
+) -> impl IntoView {
+    let auth = auth_status();
+    let is_auth = is_authenticated();
+
+    view! {
+        <div
+            class="flex items-center gap-3 p-3 rounded-lg"
+            style="background: rgba(0,0,0,0.1);"
+        >
+            <span
+                class="text-sm font-medium"
+                style=move || format!("color: {};", text_color.get())
+            >
+                "🔐 Auth Status:"
+            </span>
+            <span
+                class="px-2 py-1 rounded text-xs font-semibold"
+                style=move || {
+                    match auth.get() {
+                        AuthenticationStatus::Authenticated => {
+                            "background: rgba(52, 199, 89, 0.2); color: rgb(52, 199, 89);"
+                        }
+                        AuthenticationStatus::Loading => {
+                            "background: rgba(255, 149, 0, 0.2); color: rgb(255, 149, 0);"
+                        }
+                        AuthenticationStatus::Unauthenticated => {
+                            "background: rgba(128, 128, 128, 0.2); color: rgba(128, 128, 128, 0.8);"
+                        }
+                    }
+                }
+            >
+                {move || match auth.get() {
+                    AuthenticationStatus::Authenticated => "✓ Authenticated",
+                    AuthenticationStatus::Loading => "⏳ Signing...",
+                    AuthenticationStatus::Unauthenticated => "Not signed in",
+                }}
+            </span>
+            // Show sign out button when authenticated
+            <Show when=move || is_auth.get()>
+                <button
+                    class="px-2 py-1 rounded text-xs font-medium"
+                    style="background: rgba(255, 59, 48, 0.2); color: rgb(255, 59, 48);"
+                    on:click=move |_| nexum_kit::sign_out()
+                >
+                    "Sign Out"
+                </button>
+            </Show>
         </div>
     }
 }
