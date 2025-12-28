@@ -1,75 +1,95 @@
-//! Provider layer for smart EIP-1193 routing
+//! [EIP-1193] provider layer for hybrid mode.
 //!
-//! Provides `WalletLayer` that can be added to any provider to route wallet operations
-//! through EIP-1193 while keeping RPC reads on the original transport.
+//! Routes transactions through `eth_sendTransaction` on the browser wallet
+//! while delegating reads to the inner provider (typically HTTP).
+//!
+//! [EIP-1193]: https://eips.ethereum.org/EIPS/eip-1193
 
-use alloy::providers::{Provider, ProviderBuilder, ProviderLayer, RootProvider, PendingTransactionBuilder, SendableTx};
 use alloy::network::{Network, TransactionBuilder};
-use alloy::transports::TransportResult;
 use alloy::primitives::TxHash;
+use alloy::providers::{
+    PendingTransactionBuilder, Provider, ProviderLayer, RootProvider, SendableTx,
+};
+use alloy::transports::{TransportErrorKind, TransportResult};
 use std::marker::PhantomData;
 use wasm_bindgen::JsValue;
-use crate::{Eip1193Transport, Eip1193Error};
 
-/// Layer that adds EIP-1193 wallet routing to any provider
+use crate::{Eip1193Error, Eip1193Transport, WalletAccess};
+
+/// [EIP-1193] provider layer.
 ///
-/// Routes wallet operations to browser wallet, everything else to original transport
-pub struct WalletLayer {
+/// Wraps an ethereum provider object (`window.ethereum`) and applies it as a
+/// layer that intercepts transaction sending.
+///
+/// # Example
+///
+/// ```ignore
+/// use alloy::providers::ProviderBuilder;
+/// use alloy_eip1193::Eip1193Layer;
+///
+/// let provider = ProviderBuilder::new()
+///     .layer(Eip1193Layer::from_window()?)
+///     .connect_http("https://eth.merkle.io".parse()?);
+/// ```
+///
+/// [EIP-1193]: https://eips.ethereum.org/EIPS/eip-1193
+pub struct Eip1193Layer {
     ethereum: JsValue,
 }
 
-impl WalletLayer {
-    /// Create new wallet layer
+impl Eip1193Layer {
+    /// Creates a layer from an ethereum provider object.
     pub fn new(ethereum: JsValue) -> Self {
         Self { ethereum }
     }
 
-    /// Create from window.ethereum
+    /// Creates a layer from `window.ethereum`.
     pub fn from_window() -> Result<Self, Eip1193Error> {
-        let ethereum = Eip1193Transport::get_ethereum()?;
-        Ok(Self::new(ethereum))
+        Ok(Self::new(Eip1193Transport::get_ethereum()?))
     }
 }
 
-impl<P, N> ProviderLayer<P, N> for WalletLayer
+impl<P, N> ProviderLayer<P, N> for Eip1193Layer
 where
     P: Provider<N>,
     N: Network,
 {
-    type Provider = WalletProvider<P, N>;
+    type Provider = Eip1193Provider<P, N>;
 
     fn layer(&self, inner: P) -> Self::Provider {
-        WalletProvider {
+        Eip1193Provider {
             inner,
-            wallet_transport: Eip1193Transport::new(self.ethereum.clone()),
-            _phantom: PhantomData,
+            eip1193: Eip1193Transport::new(self.ethereum.clone()),
+            _network: PhantomData,
         }
     }
 }
 
-/// Provider with EIP-1193 wallet routing
-pub struct WalletProvider<P, N> {
+/// Provider that routes transactions through [EIP-1193].
+///
+/// Intercepts `send_transaction` to use `eth_sendTransaction` on the browser wallet.
+/// All other methods delegate to the inner provider.
+///
+/// [EIP-1193]: https://eips.ethereum.org/EIPS/eip-1193
+pub struct Eip1193Provider<P, N> {
     inner: P,
-    wallet_transport: Eip1193Transport,
-    _phantom: PhantomData<N>,
+    eip1193: Eip1193Transport,
+    _network: PhantomData<N>,
 }
 
-impl<P: Clone, N> Clone for WalletProvider<P, N> {
+impl<P: Clone, N> Clone for Eip1193Provider<P, N> {
     fn clone(&self) -> Self {
         Self {
             inner: self.inner.clone(),
-            wallet_transport: self.wallet_transport.clone(),
-            _phantom: PhantomData,
+            eip1193: self.eip1193.clone(),
+            _network: PhantomData,
         }
     }
 }
 
-impl<P, N> std::fmt::Debug for WalletProvider<P, N>
-where
-    P: std::fmt::Debug,
-{
+impl<P: std::fmt::Debug, N> std::fmt::Debug for Eip1193Provider<P, N> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("WalletProvider")
+        f.debug_struct("Eip1193Provider")
             .field("inner", &self.inner)
             .finish()
     }
@@ -77,7 +97,7 @@ where
 
 #[cfg_attr(target_family = "wasm", async_trait::async_trait(?Send))]
 #[cfg_attr(not(target_family = "wasm"), async_trait::async_trait)]
-impl<P, N> Provider<N> for WalletProvider<P, N>
+impl<P, N> Provider<N> for Eip1193Provider<P, N>
 where
     P: Provider<N>,
     N: Network,
@@ -86,72 +106,50 @@ where
         self.inner.root()
     }
 
-    /// Override send_transaction to route through EIP-1193 wallet
-    ///
-    /// This ensures transactions are sent via `eth_sendTransaction` through the browser wallet
-    /// instead of `eth_sendRawTransaction` on the RPC provider. This allows the wallet to:
-    /// - Request user approval for the transaction
-    /// - Sign the transaction with the user's private key
-    /// - Broadcast it through the wallet's preferred RPC
     async fn send_transaction_internal(
         &self,
         tx: SendableTx<N>,
     ) -> TransportResult<PendingTransactionBuilder<N>> {
         match tx {
-            SendableTx::Builder(mut tx_request) => {
-                // Prepare transaction for submission (set gas, nonce, etc. if needed)
-                TransactionBuilder::prep_for_submission(&mut tx_request);
+            SendableTx::Builder(mut tx) => {
+                TransactionBuilder::prep_for_submission(&mut tx);
 
-                // Send via EIP-1193 eth_sendTransaction
-                // The transport layer will handle JSON serialization via serde_json + JSON.parse
-                let tx_hash: TxHash = self.wallet_transport
-                    .request("eth_sendTransaction", vec![&tx_request])
+                let tx_hash: TxHash = self
+                    .eip1193
+                    .request("eth_sendTransaction", vec![&tx])
                     .await
-                    .map_err(|e| alloy::transports::TransportErrorKind::custom_str(&format!("Transaction rejected: {:?}", e)))?;
+                    .map_err(TransportErrorKind::custom)?;
 
-                // Return a pending transaction builder
                 Ok(PendingTransactionBuilder::new(self.root().clone(), tx_hash))
             }
             SendableTx::Envelope(envelope) => {
-                // If we have a signed envelope, forward to inner provider
-                // (this shouldn't happen in normal wallet flow)
-                self.inner.send_transaction_internal(SendableTx::Envelope(envelope)).await
+                // Already signed - delegate to inner provider for broadcast
+                self.inner
+                    .send_transaction_internal(SendableTx::Envelope(envelope))
+                    .await
             }
         }
     }
 }
 
-impl<P, N> WalletProvider<P, N> {
-    /// Get reference to wallet transport
-    pub fn wallet_transport(&self) -> &Eip1193Transport {
-        &self.wallet_transport
-    }
-
-    /// Get reference to inner provider
+impl<P, N> Eip1193Provider<P, N> {
+    /// Returns a reference to the inner provider.
     pub fn inner(&self) -> &P {
         &self.inner
     }
+
+    /// Returns a reference to the EIP-1193 transport.
+    pub fn eip1193(&self) -> &Eip1193Transport {
+        &self.eip1193
+    }
 }
 
-/// Convenience function to create provider with wallet layer
-///
-/// # Example
-/// ```rust,ignore
-/// use alloy_eip1193::provider::with_wallet;
-///
-/// let provider = with_wallet(
-///     ethereum_js,
-///     "https://eth.merkle.io".parse()?,
-/// )?;
-/// ```
-pub fn with_wallet(ethereum: JsValue, rpc_url: url::Url) -> Result<impl Provider, Eip1193Error> {
-    let layer = WalletLayer::new(ethereum);
-    let provider = ProviderBuilder::new()
-        .layer(layer)
-        .connect_http(rpc_url);
-    Ok(provider)
+impl<P: Send + Sync, N: Send + Sync> WalletAccess for Eip1193Provider<P, N> {
+    fn wallet_transport(&self) -> &Eip1193Transport {
+        &self.eip1193
+    }
 }
 
 // WASM is single-threaded
-unsafe impl<P, N> Send for WalletProvider<P, N> {}
-unsafe impl<P, N> Sync for WalletProvider<P, N> {}
+unsafe impl<P, N> Send for Eip1193Provider<P, N> {}
+unsafe impl<P, N> Sync for Eip1193Provider<P, N> {}
