@@ -17,6 +17,7 @@
 #![cfg(target_arch = "wasm32")]
 
 // Module declarations
+pub mod auth;
 pub mod components;
 pub mod config;
 pub mod context;
@@ -66,6 +67,14 @@ pub use state::{
 pub use lattice_leptos::{LatticeState, lattice_state};
 pub use lattice_core::ConnectionStatus;
 
+// Auth re-exports
+pub use auth::{SiweBackend, HttpSiweBackend, SiweAdapter, SiweAdapterBuilder};
+pub use lattice_leptos::{
+    AuthenticationProvider, AuthContext, AuthenticationStatus, AuthenticationAdapter,
+    CreateMessageArgs, AuthError, SiweMessage,
+    auth_context, try_auth_context, auth_status, is_authenticated, is_auth_loading, is_unauthenticated, sign_in, sign_out,
+};
+
 pub use i18n::{
     Locale,
     use_i18n,
@@ -79,7 +88,6 @@ pub use lattice_leptos::{query, eth_query, eth_query_global, LeptosQueryState, Q
 pub use alloy_eip1193::{
     Eip1193Transport,
     Eip1193Signer,
-    ChainConfig as Eip1193ChainConfig,
 };
 
 // Config re-exports

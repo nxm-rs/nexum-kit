@@ -12,6 +12,7 @@ categories = ["wasm", "web-programming", "gui"]
 
 [dependencies]
 alloy-eip1193 = { path = "../alloy-eip1193" }
+alloy-siwe.workspace = true
 lattice-core = { path = "../lattice-core" }
 lattice-leptos = { path = "../lattice-leptos" }
 lattice-query = { path = "../lattice-query" }
@@ -37,6 +38,13 @@ web-sys = { workspace = true, features = [
   "HtmlElement",
   "Element",
   "DomTokenList",
+  # Fetch API for SIWE backend
+  "Request",
+  "RequestInit",
+  "RequestMode",
+  "RequestCredentials",
+  "Response",
+  "Headers",
 ] }
 js-sys.workspace = true
 tracing.workspace = true
@@ -50,6 +58,9 @@ url = "2.5.7"
 async-trait = "0.1"
 reqwest = { version = "0.12", default-features = false, features = ["json"] }
 thiserror = "2"
+http = "1"
+iri-string = "0.7"
+time = { version = "0.3", features = ["wasm-bindgen"] }
 web-time = "1"
 futures-utils-wasm = "0.1"
 

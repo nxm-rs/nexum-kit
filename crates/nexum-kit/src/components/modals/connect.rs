@@ -2,7 +2,7 @@ use leptos::prelude::*;
 use leptos::callback::{UnsyncCallback, Callback};
 use crate::components::primitives::{Dialog, Text, BoxFontWeight};
 use crate::state::modal::{use_modal_state, ModalType};
-use lattice_leptos::lattice_state;
+use lattice_leptos::{lattice_state, try_auth_context, AuthenticationStatus};
 use lattice_core::{MetaMaskConnector, setup_eip6963_discovery, EIP6963ProviderInfo};
 use wasm_bindgen_futures::spawn_local;
 use std::sync::Arc;
@@ -41,6 +41,26 @@ pub fn ConnectModal(
 
     // Store just the provider info (not the JsValue provider)
     let discovered_wallets = RwSignal::new(Vec::<EIP6963ProviderInfo>::new());
+
+    // Close modal when SIWE auth completes successfully
+    if let Some(auth_ctx) = try_auth_context() {
+        let modal_state_for_auth = modal_state.clone();
+        Effect::new(move |prev_status: Option<AuthenticationStatus>| {
+            let current = auth_ctx.status.get();
+
+            // If we just transitioned to Authenticated, close the modal
+            if current == AuthenticationStatus::Authenticated {
+                if let Some(prev) = prev_status {
+                    if prev != AuthenticationStatus::Authenticated {
+                        tracing::info!(target: "nexum_kit::modal", "SIWE auth complete, closing modal");
+                        modal_state_for_auth.close();
+                    }
+                }
+            }
+
+            current
+        });
+    }
 
     // Setup EIP-6963 discovery when component mounts
     let discovery_setup = StoredValue::new(false);
@@ -155,6 +175,9 @@ pub fn ConnectModal(
                                     let state_for_disabled = state.clone();
                                     let modal_state_clone = modal_state.clone();
 
+                                    // Get auth context if available (outside spawn_local)
+                                    let auth_context = try_auth_context();
+
                                     let handle_click = {
                                         let wallet_name = wallet_name.clone();
                                         Callback::new(move |_| {
@@ -162,12 +185,24 @@ pub fn ConnectModal(
                                             let connector = Arc::new(MetaMaskConnector::new());
                                             let state = state_for_connect.clone();
                                             let modal_state = modal_state_clone.clone();
+                                            let auth = auth_context.clone();
                                             spawn_local(async move {
                                                 tracing::info!(target: "nexum_kit::modal", %wallet_name, "connecting via EIP-6963");
                                                 // RPC URL and storage are configured on LatticeState during initialization
                                                 match state.connect(connector).await {
                                                     Ok(_) => {
                                                         tracing::info!(target: "nexum_kit::modal", %wallet_name, "connected successfully");
+
+                                                        // Check if SIWE authentication is enabled
+                                                        if let Some(ref auth_ctx) = auth {
+                                                            if auth_ctx.is_enabled() && auth_ctx.status() != AuthenticationStatus::Authenticated {
+                                                                tracing::info!(target: "nexum_kit::modal", "starting SIWE authentication");
+                                                                auth_ctx.sign_in();
+                                                                // Don't close modal yet - will close when auth completes
+                                                                return;
+                                                            }
+                                                        }
+
                                                         modal_state.close();
                                                     }
                                                     Err(e) => {
