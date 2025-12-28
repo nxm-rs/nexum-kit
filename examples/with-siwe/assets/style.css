@@ -1,0 +1,13 @@
+/* NexumKit SIWE Example Styles */
+
+/* Import NexumKit CSS variables */
+:root {
+    color-scheme: light dark;
+}
+
+/* Dark mode support */
+@media (prefers-color-scheme: dark) {
+    body {
+        background-color: #111827;
+    }
+}
