@@ -6,7 +6,7 @@ use alloy::network::Ethereum;
 use alloy::primitives::Address;
 use alloy::providers::RootProvider;
 use alloy_chains::Chain;
-use alloy_eip1193::{Eip1193, Eip1193Layer, Eip1193Signer, Eip1193Transport};
+use alloy_eip1193::{Eip1193, Eip1193Ext, Eip1193Signer, JsEip1193Provider};
 use async_trait::async_trait;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
@@ -154,46 +154,38 @@ pub trait Eip1193Events: InjectedProvider {
     }
 
     fn remove_all_listeners(&self) {
-        let provider = self.js_provider();
-        let mut listeners = self.listeners().borrow_mut();
-
-        let remove_fn = js_sys::Reflect::get(provider, &"removeListener".into())
-            .ok()
-            .and_then(|f| f.dyn_into::<js_sys::Function>().ok());
-
-        for handle in listeners.drain(..) {
-            if let Some(ref remove_fn) = remove_fn {
-                let _ = remove_fn.call2(
-                    provider,
-                    &handle.event.into(),
-                    handle.closure.as_ref().unchecked_ref(),
-                );
-            }
-        }
-    }
-
-    fn add_listener(&self, event: &'static str, closure: Closure<dyn FnMut(JsValue)>) {
-        let provider = self.js_provider();
-
-        let on_fn = match js_sys::Reflect::get(provider, &"on".into()) {
-            Ok(f) => match f.dyn_into::<js_sys::Function>() {
-                Ok(f) => f,
-                Err(_) => {
-                    tracing::warn!(target: "lattice::connector", "provider 'on' is not a function");
-                    return;
-                }
-            },
+        // Use try_borrow_mut to avoid panic if already borrowed (e.g., during event callback)
+        let mut listeners = match self.listeners().try_borrow_mut() {
+            Ok(l) => l,
             Err(_) => {
-                tracing::warn!(target: "lattice::connector", "provider does not have 'on' method");
+                tracing::warn!(target: "lattice::eip1193", "listeners already borrowed, skipping remove_all_listeners");
                 return;
             }
         };
 
-        if let Err(e) = on_fn.call2(provider, &event.into(), closure.as_ref().unchecked_ref()) {
-            tracing::warn!(target: "lattice::connector", %event, error = ?e, "failed to register listener");
+        // Some providers don't implement removeListener (EIP-1193 spec is optional here)
+        // Check if the method exists and is a function before calling it
+        let provider = self.js_provider();
+        let remove_listener_fn = js_sys::Reflect::get(provider, &JsValue::from_str("removeListener"))
+            .ok()
+            .filter(|v| v.is_function());
+
+        if remove_listener_fn.is_none() {
+            tracing::debug!(target: "lattice::eip1193", "provider does not support removeListener, clearing handles only");
+            // Just drop the closures, they'll be garbage collected
+            listeners.clear();
             return;
         }
 
+        let provider_ref: &JsEip1193Provider = provider.unchecked_ref();
+        for handle in listeners.drain(..) {
+            provider_ref.remove_listener(handle.event, handle.closure.as_ref().unchecked_ref());
+        }
+    }
+
+    fn add_listener(&self, event: &'static str, closure: Closure<dyn FnMut(JsValue)>) {
+        let provider: &JsEip1193Provider = self.js_provider().unchecked_ref();
+        provider.on(event, closure.as_ref().unchecked_ref());
         self.listeners().borrow_mut().push(EventHandle { event, closure });
     }
 }
@@ -212,16 +204,16 @@ impl<T: InjectedProvider + ConnectorMetadata> Eip1193Connector for T {}
 
 impl<T: Eip1193Connector> IntoAlloyProvider for T {
     fn provider(&self) -> RootProvider<Ethereum> {
-        let transport = Eip1193Transport::new(self.js_provider().clone());
-        RootProvider::new(transport.into_client())
+        let eip1193 = Eip1193::new(self.js_provider().clone());
+        RootProvider::new(eip1193.into_client())
     }
 
-    fn eip1193_layer(&self) -> Eip1193Layer {
-        Eip1193Layer::new(self.js_provider().clone())
+    fn eip1193(&self) -> Eip1193 {
+        Eip1193::new(self.js_provider().clone())
     }
 
-    fn signer(&self, address: Address) -> Option<Eip1193Signer> {
-        Some(Eip1193Signer::new(self.js_provider().clone(), address))
+    fn signer(&self) -> Option<Eip1193Signer> {
+        self.eip1193().signer().ok()
     }
 }
 

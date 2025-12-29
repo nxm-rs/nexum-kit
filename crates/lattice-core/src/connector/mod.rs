@@ -18,7 +18,7 @@ use alloy::network::Ethereum;
 use alloy::primitives::Address;
 use alloy::providers::{Provider, RootProvider};
 use alloy_chains::Chain;
-use alloy_eip1193::{Eip1193Layer, Eip1193Signer};
+use alloy_eip1193::{Eip1193, Eip1193Signer};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use std::fmt::Debug;
@@ -30,7 +30,7 @@ pub use eip1193::{
     Eip1193Connector, Eip1193Events, EventHandle, InjectedProvider, ListenerStorage,
     ProviderConnectInfo, ProviderMessage, ProviderRpcError,
 };
-pub use eip6963::{setup_eip6963_discovery, EIP6963Provider, EIP6963ProviderInfo};
+pub use eip6963::{setup_eip6963_discovery, Eip6963Connector, EIP6963Provider, EIP6963ProviderInfo};
 pub use eips::{Eip3085AddChain, Eip3326SwitchChain, SwitchOrAddChain};
 pub use injected::{get_injected_provider, has_provider_flag, is_metamask, ProviderFlag};
 pub use metamask::MetaMaskConnector;
@@ -89,14 +89,20 @@ pub trait IntoAlloyProvider: Debug + Send + Sync {
     /// Create a [`RootProvider<Ethereum>`] for blockchain operations.
     fn provider(&self) -> RootProvider<Ethereum>;
 
-    /// Create an [`Eip1193Layer`] for use with `ProviderBuilder`.
-    fn eip1193_layer(&self) -> Eip1193Layer;
+    /// Returns the [`Eip1193`] provider for use with `ProviderBuilder`.
+    ///
+    /// The returned provider maintains shared state for address and chain ID.
+    /// Use `set_address` and `set_chain_id` to update state from event handlers.
+    fn eip1193(&self) -> Eip1193;
 
     /// Create a signer for message signing.
     ///
+    /// The signer shares state with the provider returned by `eip1193()`.
+    /// Address and chain ID are read dynamically from shared state.
+    ///
     /// Returns `None` for connectors that don't support direct signing
     /// (e.g., WalletConnect which handles signing differently).
-    fn signer(&self, _address: Address) -> Option<Eip1193Signer> {
+    fn signer(&self) -> Option<Eip1193Signer> {
         None
     }
 }

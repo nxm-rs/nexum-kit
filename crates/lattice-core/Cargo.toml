@@ -11,7 +11,7 @@ keywords = ["ethereum", "web3", "blockchain", "alloy", "wasm"]
 categories = ["asynchronous", "web-programming"]
 
 [dependencies]
-alloy = { workspace = true, features = ["provider-http", "ens", "sol-types", "rpc-types"] }
+alloy = { workspace = true, features = ["provider-http", "ens", "sol-types", "rpc-types", "reqwest"] }
 alloy-chains = "0.2"
 alloy-eip1193 = { path = "../alloy-eip1193" }
 alloy-siwe.workspace = true

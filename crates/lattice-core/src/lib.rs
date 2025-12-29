@@ -59,7 +59,7 @@ pub use connector::{
     Eip1193Connector, Eip1193Events, InjectedProvider, ProviderFlag,
     get_injected_provider, has_provider_flag, is_metamask,
     // EIP-6963
-    setup_eip6963_discovery, EIP6963Provider, EIP6963ProviderInfo,
+    setup_eip6963_discovery, Eip6963Connector, EIP6963Provider, EIP6963ProviderInfo,
     // EIP-3326/3085
     Eip3326SwitchChain, Eip3085AddChain, SwitchOrAddChain,
     // Connectors

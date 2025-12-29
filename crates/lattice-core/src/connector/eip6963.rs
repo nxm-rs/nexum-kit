@@ -4,6 +4,9 @@ use web_sys::{CustomEvent, Event};
 use serde::{Deserialize, Serialize};
 use js_sys::Reflect;
 
+use super::eip1193::{InjectedProvider, ListenerStorage};
+use super::{ConnectorInfo, ConnectorMetadata, ConnectorMethod, DownloadUrls};
+
 /// EIP-6963 Provider Information
 ///
 /// This matches the structure defined in EIP-6963:
@@ -25,6 +28,100 @@ pub struct EIP6963ProviderInfo {
 pub struct EIP6963Provider {
     pub info: EIP6963ProviderInfo,
     pub provider: JsValue,
+}
+
+/// EIP-6963 Connector - wraps a discovered provider for use with the connector system.
+///
+/// This connector is created from an EIP-6963 discovered provider and implements
+/// all the necessary traits to work with the lattice connector infrastructure.
+pub struct Eip6963Connector {
+    info: EIP6963ProviderInfo,
+    connector_info: ConnectorInfo,
+    provider: JsValue,
+    listeners: ListenerStorage,
+}
+
+impl std::fmt::Debug for Eip6963Connector {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Eip6963Connector")
+            .field("name", &self.info.name)
+            .field("rdns", &self.info.rdns)
+            .finish()
+    }
+}
+
+// WASM is single-threaded
+unsafe impl Send for Eip6963Connector {}
+unsafe impl Sync for Eip6963Connector {}
+
+impl Eip6963Connector {
+    /// Create a new connector from an EIP-6963 discovered provider.
+    pub fn new(eip6963_provider: EIP6963Provider) -> Self {
+        // Leak the strings so we can use 'static references in ConnectorInfo
+        // This is acceptable since these are created once per wallet discovery
+        let id: &'static str = Box::leak(eip6963_provider.info.rdns.clone().into_boxed_str());
+        let name: &'static str = Box::leak(eip6963_provider.info.name.clone().into_boxed_str());
+        let icon_url: &'static str = Box::leak(eip6963_provider.info.icon.clone().into_boxed_str());
+
+        let connector_info = ConnectorInfo {
+            id,
+            name,
+            rdns: Some(id),
+            icon_url,
+            icon_background: "#fff",
+            icon_accent: None,
+            download_urls: Some(DownloadUrls::default()),
+        };
+
+        Self {
+            info: eip6963_provider.info,
+            connector_info,
+            provider: eip6963_provider.provider,
+            listeners: ListenerStorage::default(),
+        }
+    }
+
+    /// Get the EIP-6963 provider info.
+    pub fn eip6963_info(&self) -> &EIP6963ProviderInfo {
+        &self.info
+    }
+}
+
+// Note: We don't implement Drop to call remove_all_listeners() because:
+// 1. disconnect() already handles cleanup when explicitly disconnecting
+// 2. If the connector is dropped without disconnect(), the closures will just be GC'd
+// 3. Calling remove_all_listeners() in Drop can cause issues if listeners RefCell is borrowed
+
+impl ConnectorMetadata for Eip6963Connector {
+    fn metadata(&self) -> &ConnectorInfo {
+        &self.connector_info
+    }
+
+    fn is_installed(&self) -> bool {
+        !self.provider.is_undefined() && !self.provider.is_null()
+    }
+
+    fn preferred_method(&self) -> ConnectorMethod {
+        ConnectorMethod::Injected
+    }
+
+    fn mobile_uri(&self, _wc_uri: &str) -> Option<String> {
+        None
+    }
+
+    fn qr_code_uri(&self, wc_uri: &str) -> Option<String> {
+        Some(wc_uri.to_string())
+    }
+}
+
+impl InjectedProvider for Eip6963Connector {
+    fn js_provider(&self) -> &JsValue {
+        &self.provider
+    }
+
+    fn listeners(&self) -> &ListenerStorage {
+        &self.listeners
+    }
 }
 
 /// Setup EIP-6963 discovery with a callback for reactive updates

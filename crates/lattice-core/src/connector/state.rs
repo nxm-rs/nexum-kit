@@ -28,7 +28,7 @@ use std::sync::Arc;
 use alloy::primitives::Address;
 use alloy::providers::{Provider, ProviderBuilder};
 use alloy_chains::Chain;
-use alloy_eip1193::Eip1193Signer;
+use alloy_eip1193::{Eip1193, Eip1193Signer};
 
 use super::{ConnectInfo, Connector, DisconnectInfo};
 use crate::provider::{CacheLayer, DeduplicationProviderLayer};
@@ -52,7 +52,7 @@ struct ConnectorStateInner {
     chain: Option<Chain>,
     connector: Option<Arc<dyn Connector>>,
     provider: Option<DynProvider>,
-    signer: Option<Eip1193Signer>,
+    eip1193: Option<Eip1193>,
     error: Option<LatticeError>,
 }
 
@@ -64,7 +64,7 @@ impl Default for ConnectorStateInner {
             chain: None,
             connector: None,
             provider: None,
-            signer: None,
+            eip1193: None,
             error: None,
         }
     }
@@ -168,8 +168,22 @@ impl ConnectorState {
     ///
     /// Returns the EIP-1193 signer that can be used with alloy's `Signer` trait
     /// for `personal_sign`, `eth_sign`, and `eth_signTypedData_v4`.
+    ///
+    /// The signer shares state with the stored `Eip1193` instance, so it
+    /// automatically reflects address and chain changes.
     pub fn signer(&self) -> Option<Eip1193Signer> {
-        self.inner.borrow().signer.clone()
+        self.inner
+            .borrow()
+            .eip1193
+            .as_ref()
+            .and_then(|e| e.signer().ok())
+    }
+
+    /// Get the current EIP-1193 provider.
+    ///
+    /// The provider maintains shared state for address and chain ID.
+    pub fn eip1193(&self) -> Option<Eip1193> {
+        self.inner.borrow().eip1193.clone()
     }
 
     /// Get the current connector's ID, if connected.
@@ -302,21 +316,26 @@ impl ConnectorState {
 
         tracing::info!("Using RPC: {} for {:?}", rpc_url, chain);
 
-        let eip1193_layer = connector.eip1193_layer();
+        // Create EIP-1193 provider and set initial state
+        let eip1193 = connector.eip1193();
+        eip1193.set_address(address);
+        eip1193.set_chain_id(chain.id());
+
         let url: reqwest::Url = rpc_url
             .parse()
             .map_err(|e| LatticeError::provider(format!("Invalid RPC URL: {}", e)))?;
 
         // Build provider with caching and deduplication layers
+        // Clone eip1193 so we can store it separately
         let provider = ProviderBuilder::new()
             .layer(self.dedup_layer.clone())
             .layer(self.cache_layer.clone())
-            .layer(eip1193_layer)
+            .layer(eip1193.clone())
             .connect_http(url)
             .erased();
 
         // Set up event listeners (pass Arc<Self> so callbacks can update state)
-        self.clone().setup_event_listeners(&connector);
+        self.clone().setup_event_listeners(&connector, eip1193.clone());
 
         // Persist connector ID for auto-reconnect
         let connector_id = connector.metadata().id;
@@ -325,9 +344,6 @@ impl ConnectorState {
             tracing::debug!("Saved last connector: {}", connector_id);
         }
 
-        // Create signer for message signing (if connector supports it)
-        let signer = connector.signer(address);
-
         // Update state
         {
             let mut inner = self.inner.borrow_mut();
@@ -335,7 +351,7 @@ impl ConnectorState {
             inner.chain = Some(chain);
             inner.connector = Some(connector);
             inner.provider = Some(provider);
-            inner.signer = signer;
+            inner.eip1193 = Some(eip1193);
             inner.status = ConnectionStatus::Connected;
         }
         self.notify();
@@ -366,7 +382,7 @@ impl ConnectorState {
             inner.chain = None;
             inner.connector = None;
             inner.provider = None;
-            inner.signer = None;
+            inner.eip1193 = None;
             inner.error = None;
             inner.status = ConnectionStatus::Disconnected;
         }
@@ -376,35 +392,43 @@ impl ConnectorState {
     }
 
     /// Set up event listeners on the connector.
-    fn setup_event_listeners(self: Arc<Self>, connector: &Arc<dyn Connector>) {
+    fn setup_event_listeners(self: Arc<Self>, connector: &Arc<dyn Connector>, eip1193: Eip1193) {
         let cache_layer = self.cache_layer.clone();
         let dedup_layer = self.dedup_layer.clone();
 
-        // Account changes
+        // Account changes - update both ConnectorState and Eip1193 shared state
         let state = self.clone();
+        let eip1193_for_accounts = eip1193.clone();
         connector.on_accounts_changed(Box::new(move |accounts| {
             tracing::info!("Accounts changed: {:?}", accounts);
             if let Some(addr) = accounts.first() {
+                // Update Eip1193 shared state (signer will see this)
+                eip1193_for_accounts.set_address(*addr);
                 state.inner.borrow_mut().address = Some(*addr);
+                state.notify();
             } else {
-                // No accounts = disconnected
+                // No accounts = disconnected (eip1193 will be dropped with state)
                 tracing::info!("No accounts, disconnecting");
                 let mut inner = state.inner.borrow_mut();
                 inner.address = None;
                 inner.chain = None;
                 inner.connector = None;
                 inner.provider = None;
-                inner.signer = None;
+                inner.eip1193 = None;
                 inner.status = ConnectionStatus::Disconnected;
+                drop(inner);
+                state.notify();
             }
-            state.notify();
         }));
 
-        // Chain changes - need to rebuild provider with new RPC
+        // Chain changes - update Eip1193 state and rebuild provider with new RPC
         let state = self.clone();
-        let connector_for_chain = connector.clone();
+        let eip1193_for_chain = eip1193.clone();
         connector.on_chain_changed(Box::new(move |chain| {
             tracing::info!("Chain changed: {:?}", chain);
+
+            // Update Eip1193 shared state (signer will see this)
+            eip1193_for_chain.set_chain_id(chain.id());
             state.inner.borrow_mut().chain = Some(chain);
 
             // Rebuild provider for new chain
@@ -416,11 +440,11 @@ impl ConnectorState {
 
             if let Some(rpc_url) = rpc_url {
                 if let Ok(url) = rpc_url.parse::<reqwest::Url>() {
-                    let eip1193_layer = connector_for_chain.eip1193_layer();
+                    // Use the same eip1193 instance to maintain shared state
                     let new_provider = ProviderBuilder::new()
                         .layer(dedup_layer.clone())
                         .layer(cache_layer.clone())
-                        .layer(eip1193_layer)
+                        .layer(eip1193_for_chain.clone())
                         .connect_http(url)
                         .erased();
                     state.inner.borrow_mut().provider = Some(new_provider);
@@ -433,7 +457,7 @@ impl ConnectorState {
             state.notify();
         }));
 
-        // Disconnect event
+        // Disconnect event (eip1193 will be dropped with state)
         let state = self.clone();
         connector.on_disconnect(Box::new(move |info: DisconnectInfo| {
             tracing::info!(
@@ -447,7 +471,7 @@ impl ConnectorState {
                 inner.chain = None;
                 inner.connector = None;
                 inner.provider = None;
-                inner.signer = None;
+                inner.eip1193 = None;
                 inner.status = ConnectionStatus::Disconnected;
             }
             state.notify();
@@ -455,8 +479,11 @@ impl ConnectorState {
 
         // Connect event (reconnection)
         let state = self.clone();
+        let eip1193_for_connect = eip1193;
         connector.on_connect(Box::new(move |info: ConnectInfo| {
             tracing::info!("Connect event: {:?}", info.chain);
+            // Update Eip1193 shared state
+            eip1193_for_connect.set_chain_id(info.chain.id());
             state.inner.borrow_mut().chain = Some(info.chain);
             state.notify();
         }));
