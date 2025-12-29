@@ -53,6 +53,14 @@ pub enum Eip1193Error {
     /// Serialization error.
     #[error("Serialization: {0}")]
     SerializationError(String),
+
+    /// No address has been set on the provider.
+    #[error("No address set - call set_address() first")]
+    NotConnected,
+
+    /// No chain ID has been set on the provider.
+    #[error("No chain ID set - call set_chain_id() first")]
+    NoChainId,
 }
 
 impl Eip1193Error {
@@ -105,7 +113,7 @@ impl Eip1193Error {
             Self::ChainDisconnected(_) => 4901,
             Self::UnrecognizedChain(_) => 4902,
             Self::UnknownError { code, .. } => *code,
-            Self::JsError(_) | Self::SerializationError(_) => 0,
+            Self::JsError(_) | Self::SerializationError(_) | Self::NotConnected | Self::NoChainId => 0,
         }
     }
 
@@ -158,7 +166,8 @@ impl Eip1193Error {
             Self::UserRejectedRequest => "Cancelled by user".into(),
             Self::Unauthorized(_) => "Please connect your wallet first".into(),
             Self::UnsupportedMethod(_) => "Not supported by your wallet".into(),
-            Self::Disconnected => "Wallet disconnected".into(),
+            Self::Disconnected | Self::NotConnected => "Wallet not connected".into(),
+            Self::NoChainId => "No network selected".into(),
             Self::ChainDisconnected(id) => format!("Switch to chain {}", id),
             Self::UnrecognizedChain(id) => format!("Add chain {} to wallet", id),
             _ => self.to_string(),
