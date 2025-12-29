@@ -5,7 +5,7 @@ use crate::components::primitives::{Dialog, Text, BoxFontWeight};
 use crate::state::modal::{use_modal_state, ModalType};
 use lattice_leptos::lattice_state;
 use lattice_core::ConnectionStatus;
-use alloy_eip1193::Eip1193Transport;
+use alloy_eip1193::Eip1193;
 use crate::config::NexumKitConfig;
 use alloy_chains::NamedChain;
 
@@ -447,10 +447,8 @@ pub fn ChainModal() -> impl IntoView {
                                 set_pending_chain_id.set(Some(chain_id));
 
                                 spawn_local(async move {
-                                    match Eip1193Transport::get_ethereum() {
-                                        Ok(ethereum) => {
-                                            let transport = Eip1193Transport::new(ethereum);
-
+                                    match Eip1193::from_window() {
+                                        Ok(eip1193) => {
                                             #[derive(serde::Serialize)]
                                             struct ChainIdParam {
                                                 #[serde(rename = "chainId")]
@@ -461,12 +459,11 @@ pub fn ChainModal() -> impl IntoView {
                                                 chain_id: format!("0x{:x}", chain_id),
                                             }];
 
-                                            match transport.request::<_, ()>("wallet_switchEthereumChain", switch_params).await {
+                                            match eip1193.request::<_, ()>("wallet_switchEthereumChain", switch_params).await {
                                                 Ok(_) => {
                                                     tracing::info!(target: "nexum_kit::modal", chain_id, "chain switched");
                                                 }
                                                 Err(e) => {
-                                                    // Just log error, don't show to user (matches RainbowKit)
                                                     tracing::debug!(target: "nexum_kit::modal", chain_id, code = e.code(), error = %e, "chain switch cancelled or failed");
                                                 }
                                             }
@@ -476,7 +473,6 @@ pub fn ChainModal() -> impl IntoView {
                                         }
                                     }
 
-                                    // Always clear pending and close modal (matches RainbowKit onSettled)
                                     set_pending_chain_id.set(None);
                                     modal_state.close();
                                 });

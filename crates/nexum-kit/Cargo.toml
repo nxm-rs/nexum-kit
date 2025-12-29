@@ -63,6 +63,7 @@ iri-string = "0.7"
 time = { version = "0.3", features = ["wasm-bindgen"] }
 web-time = "1"
 futures-utils-wasm = "0.1"
+send_wrapper = "0.6.0"
 
 [features]
 default = []

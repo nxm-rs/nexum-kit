@@ -1,11 +1,12 @@
 use leptos::prelude::*;
-use leptos::callback::{UnsyncCallback, Callback};
+use leptos::callback::UnsyncCallback;
 use crate::components::primitives::{Dialog, Text, BoxFontWeight};
 use crate::state::modal::{use_modal_state, ModalType};
 use lattice_leptos::{lattice_state, try_auth_context, AuthenticationStatus};
-use lattice_core::{MetaMaskConnector, setup_eip6963_discovery, EIP6963ProviderInfo};
+use lattice_core::{setup_eip6963_discovery, Eip6963Connector, EIP6963Provider, EIP6963ProviderInfo};
 use wasm_bindgen_futures::spawn_local;
 use std::sync::Arc;
+use send_wrapper::SendWrapper;
 
 /// Props for the ConnectModal footer
 #[derive(Clone)]
@@ -39,8 +40,10 @@ pub fn ConnectModal(
     let is_open = modal_state.is_open(ModalType::Connect);
     let on_close = UnsyncCallback::new(move |_| modal_state.close());
 
-    // Store just the provider info (not the JsValue provider)
-    let discovered_wallets = RwSignal::new(Vec::<EIP6963ProviderInfo>::new());
+    // Store provider info in signal (reactive) and full providers separately
+    // Use SendWrapper to make Vec<EIP6963Provider> Send+Sync for Leptos (WASM is single-threaded)
+    let discovered_wallet_infos = RwSignal::new(Vec::<EIP6963ProviderInfo>::new());
+    let discovered_providers = StoredValue::new(SendWrapper::new(Vec::<EIP6963Provider>::new()));
 
     // Close modal when SIWE auth completes successfully
     if let Some(auth_ctx) = try_auth_context() {
@@ -75,9 +78,18 @@ pub fn ConnectModal(
 
         setup_eip6963_discovery(move |provider| {
             tracing::info!(target: "nexum_kit::modal", name = %provider.info.name, "discovered wallet");
-            discovered_wallets.update(|wallets| {
-                if !wallets.iter().any(|w| w.uuid == provider.info.uuid) {
-                    wallets.push(provider.info);
+            let uuid = provider.info.uuid.clone();
+            let info = provider.info.clone();
+
+            // Check if already exists and add if not
+            discovered_providers.update_value(|providers: &mut SendWrapper<Vec<EIP6963Provider>>| {
+                if !providers.iter().any(|p| p.info.uuid == uuid) {
+                    providers.push(provider);
+
+                    // Update reactive signal with just the info
+                    discovered_wallet_infos.update(|infos| {
+                        infos.push(info);
+                    });
                 }
             });
         });
@@ -144,7 +156,7 @@ pub fn ConnectModal(
                     -ms-overflow-style: none;
                 ">
                     // "Installed" group header (shown when wallets detected)
-                    <Show when=move || !discovered_wallets.get().is_empty()>
+                    <Show when=move || !discovered_wallet_infos.get().is_empty()>
                         <div style="margin-bottom: 8px; margin-top: 8px; margin-left: 6px; margin-right: 6px;">
                             <Text
                                 as_element="span"
@@ -160,15 +172,15 @@ pub fn ConnectModal(
                     // Wallet buttons
                     <div style="display: flex; flex-direction: column; gap: 4px;">
                         <For
-                            each=move || discovered_wallets.get()
-                            key=|wallet| wallet.uuid.clone()
+                            each=move || discovered_wallet_infos.get()
+                            key=|wallet_info| wallet_info.uuid.clone()
                             children={
                                 let state = state.clone();
                                 let modal_state = modal_state.clone();
                                 move |wallet_info: EIP6963ProviderInfo| {
+                                    let wallet_uuid = wallet_info.uuid.clone();
                                     let wallet_name = wallet_info.name.clone();
                                     let wallet_icon = wallet_info.icon.clone();
-                                    let _wallet_rdns = wallet_info.rdns.clone();
 
                                     // Clone state for different closures
                                     let state_for_connect = state.clone();
@@ -180,9 +192,21 @@ pub fn ConnectModal(
 
                                     let handle_click = {
                                         let wallet_name = wallet_name.clone();
-                                        Callback::new(move |_| {
+                                        let wallet_uuid = wallet_uuid.clone();
+                                        move |_| {
                                             let wallet_name = wallet_name.clone();
-                                            let connector = Arc::new(MetaMaskConnector::new());
+
+                                            // Look up the full provider by UUID
+                                            let provider_opt = discovered_providers.with_value(|providers: &SendWrapper<Vec<EIP6963Provider>>| {
+                                                providers.iter().find(|p| p.info.uuid == wallet_uuid).cloned()
+                                            });
+
+                                            let Some(provider) = provider_opt else {
+                                                tracing::error!(target: "nexum_kit::modal", %wallet_name, "provider not found");
+                                                return;
+                                            };
+
+                                            let connector = Arc::new(Eip6963Connector::new(provider));
                                             let state = state_for_connect.clone();
                                             let modal_state = modal_state_clone.clone();
                                             let auth = auth_context.clone();
@@ -210,7 +234,7 @@ pub fn ConnectModal(
                                                     }
                                                 }
                                             });
-                                        })
+                                        }
                                     };
 
                                     view! {
@@ -234,7 +258,7 @@ pub fn ConnectModal(
                                                 cursor: pointer;
                                             "
                                             disabled=move || state_for_disabled.is_connecting()
-                                            on:click=move |ev| handle_click.run(ev)
+                                            on:click=move |ev| handle_click(ev)
                                         >
                                             <div style="
                                                 display: flex;
@@ -270,7 +294,7 @@ pub fn ConnectModal(
                     </div>
 
                     // Fallback: Show message if no wallets discovered
-                    <Show when=move || discovered_wallets.get().is_empty()>
+                    <Show when=move || discovered_wallet_infos.get().is_empty()>
                         <div style="text-align: center; padding: 32px;">
                             <Text
                                 as_element="p"

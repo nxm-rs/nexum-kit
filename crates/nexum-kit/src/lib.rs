@@ -85,10 +85,7 @@ pub use lattice_query::{QueryCache, QueryKey, QueryError, QueryOptions, CacheEnt
 pub use lattice_leptos::{query, eth_query, eth_query_global, LeptosQueryState, QueryState, QueryStateExt, eth_query_cache};
 
 // EIP-1193 re-exports
-pub use alloy_eip1193::{
-    Eip1193Transport,
-    Eip1193Signer,
-};
+pub use alloy_eip1193::{Eip1193, Eip1193Signer};
 
 // Config re-exports
 pub use config::{
@@ -113,7 +110,7 @@ pub use lattice_core::{
     ConnectorInfo, ConnectorMethod, ConnectInfo, DisconnectInfo, DownloadUrls,
     Eip1193Connector, Eip1193Events, InjectedProvider, ProviderFlag,
     get_injected_provider, has_provider_flag, is_metamask,
-    setup_eip6963_discovery, EIP6963Provider, EIP6963ProviderInfo,
+    setup_eip6963_discovery, Eip6963Connector, EIP6963Provider, EIP6963ProviderInfo,
     Eip3326SwitchChain, Eip3085AddChain, SwitchOrAddChain,
     MetaMaskConnector,
 };
