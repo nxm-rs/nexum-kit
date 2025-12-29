@@ -14,50 +14,11 @@ use nexum_kit::QueryStateExt;
 use nexum_kit::utils::{format_ens, emoji_avatar_for_address};
 use nexum_kit::theme::{LightTheme, DarkTheme, MidnightTheme, ThemeOptions, BorderRadius, FontStack, OverlayBlur};
 use nexum_kit::config::{chains, ConnectorGroup};
-use nexum_kit::{MetaMaskConnector, AuthenticationProvider, AuthenticationStatus, SiweAdapter, SiweBackend, AuthError, auth_status, is_authenticated};
+use nexum_kit::MetaMaskConnector;
 use alloy::signers::Signer;
 use alloy::dyn_abi::eip712::TypedData;
 use alloy::primitives::Address;
 use alloy::providers::Provider;
-use alloy_eip1193::prelude::*;
-
-/// Mock SIWE backend for demo purposes.
-/// In a real app, this would call your authentication server.
-#[derive(Clone)]
-struct MockSiweBackend;
-
-#[async_trait::async_trait(?Send)]
-impl SiweBackend for MockSiweBackend {
-    async fn get_nonce(&self) -> Result<String, AuthError> {
-        // Generate a simple random nonce (in production, this comes from your server)
-        // Using timestamp + random bytes for uniqueness
-        let timestamp = js_sys::Date::now() as u64;
-        let random = js_sys::Math::random();
-        Ok(format!("{:x}{:x}", timestamp, (random * 1e16) as u64))
-    }
-
-    async fn verify(&self, message: &str, signature: &str) -> Result<bool, AuthError> {
-        // In a real app, the server would verify the signature
-        // For demo, we just log and accept
-        tracing::info!(target: "mock_siwe", "Verifying SIWE message");
-        tracing::debug!(target: "mock_siwe", message = %message, signature = %signature);
-
-        // Simulate server verification delay
-        gloo_timers::future::sleep(std::time::Duration::from_millis(500)).await;
-
-        Ok(true)
-    }
-
-    async fn sign_out(&self) -> Result<(), AuthError> {
-        tracing::info!(target: "mock_siwe", "Signed out");
-        Ok(())
-    }
-
-    async fn get_session(&self) -> Result<Option<String>, AuthError> {
-        // Mock backend has no persistent session
-        Ok(None)
-    }
-}
 
 const LOG_LEVEL_STORAGE_KEY: &str = "nexum_kit_log_level";
 
@@ -251,32 +212,15 @@ fn App() -> impl IntoView {
         overlay_blur: OverlayBlur::Small, // Enable blur on modal backdrop
     };
 
-    // Create SIWE adapter with mock backend
-    let siwe_adapter = SiweAdapter::builder()
-        .domain_str("localhost")
-        .uri_str("http://localhost:3000")
-        .statement("Sign in to NexumKit Demo")
-        .backend(MockSiweBackend)
-        .build();
-
-    // Authentication status signal (owned by App, shared with AuthenticationProvider)
-    let auth_status_signal = RwSignal::new(AuthenticationStatus::Unauthenticated);
-
     view! {
         <NexumKitProvider config=config theme=LightTheme theme_options=theme_options>
-            <AuthenticationProvider
-                adapter=siwe_adapter
-                status=Signal::from(auth_status_signal)
-                status_writer=auth_status_signal.write_only()
-            >
-                <AppContent
-                    theme_mode=theme_mode
-                    set_theme_mode=set_theme_mode
-                    bg_color=bg_color
-                    text_color=text_color
-                    card_bg=card_bg
-                />
-            </AuthenticationProvider>
+            <AppContent
+                theme_mode=theme_mode
+                set_theme_mode=set_theme_mode
+                bg_color=bg_color
+                text_color=text_color
+                card_bg=card_bg
+            />
         </NexumKitProvider>
     }
 }
@@ -404,11 +348,7 @@ fn AppContent(
                     <li>"✅ ENS resolution (name, avatar, address)"</li>
                     <li>"✅ Auto-reconnect on page reload"</li>
                     <li>"✅ Light, Dark & Midnight themes"</li>
-                    <li>"✅ SIWE Authentication (Sign-In with Ethereum)"</li>
                 </ul>
-
-                // Authentication status indicator
-                <AuthStatusBadge text_color=text_color />
 
                 <div class="pt-4">
                     <ConnectButton />
@@ -664,61 +604,6 @@ r#"<ConnectButton
                     </code>
                 </pre>
             </div>
-        </div>
-    }
-}
-
-/// Authentication status badge component
-#[component]
-fn AuthStatusBadge(
-    text_color: Signal<&'static str>,
-) -> impl IntoView {
-    let auth = auth_status();
-    let is_auth = is_authenticated();
-
-    view! {
-        <div
-            class="flex items-center gap-3 p-3 rounded-lg"
-            style="background: rgba(0,0,0,0.1);"
-        >
-            <span
-                class="text-sm font-medium"
-                style=move || format!("color: {};", text_color.get())
-            >
-                "🔐 Auth Status:"
-            </span>
-            <span
-                class="px-2 py-1 rounded text-xs font-semibold"
-                style=move || {
-                    match auth.get() {
-                        AuthenticationStatus::Authenticated => {
-                            "background: rgba(52, 199, 89, 0.2); color: rgb(52, 199, 89);"
-                        }
-                        AuthenticationStatus::Loading => {
-                            "background: rgba(255, 149, 0, 0.2); color: rgb(255, 149, 0);"
-                        }
-                        AuthenticationStatus::Unauthenticated => {
-                            "background: rgba(128, 128, 128, 0.2); color: rgba(128, 128, 128, 0.8);"
-                        }
-                    }
-                }
-            >
-                {move || match auth.get() {
-                    AuthenticationStatus::Authenticated => "✓ Authenticated",
-                    AuthenticationStatus::Loading => "⏳ Signing...",
-                    AuthenticationStatus::Unauthenticated => "Not signed in",
-                }}
-            </span>
-            // Show sign out button when authenticated
-            <Show when=move || is_auth.get()>
-                <button
-                    class="px-2 py-1 rounded text-xs font-medium"
-                    style="background: rgba(255, 59, 48, 0.2); color: rgb(255, 59, 48);"
-                    on:click=move |_| nexum_kit::sign_out()
-                >
-                    "Sign Out"
-                </button>
-            </Show>
         </div>
     }
 }
@@ -1016,203 +901,11 @@ fn DemoSection(
         .unwrap();
     let vitalik_balance = balance(Signal::derive(move || Some(vitalik_addr))).build();
 
-    // Handler: Personal Sign
-    let handle_personal_sign = move |_| {
-        // Read values before entering async context
-        let addr = address.get_untracked();
+    // Clone state for handlers (these clones are Copy since they just wrap signals)
+    let state_for_personal_sign = state.clone();
+    let state_for_typed_sign = state.clone();
+    let state_for_tx = state.clone();
 
-        if addr.is_none() {
-            set_signature_result.set(Some("No address connected".to_string()));
-            return;
-        }
-
-        set_signature_result.set(Some("Signing...".to_string()));
-        spawn_local(async move {
-            let addr = addr.unwrap();
-            match Eip1193Transport::get_ethereum() {
-                Ok(ethereum) => {
-                    let signer = Eip1193Signer::new(ethereum, addr);
-                    let message = b"Hello from Nexum-Kit! This is a test message.";
-
-                    match signer.sign_message(message).await {
-                        Ok(signature) => {
-                            let sig_str = format!("0x{}", hex::encode(signature.as_bytes()));
-                            tracing::info!("Personal Sign signature: {}", sig_str);
-                            set_signature_result.set(Some(sig_str));
-                        }
-                        Err(e) => {
-                            let err_msg = format!("Sign failed: {:?}", e);
-                            tracing::error!("{}", err_msg);
-                            set_signature_result.set(Some(err_msg));
-                        }
-                    }
-                }
-                Err(e) => {
-                    let err_msg = format!("Failed to get ethereum: {:?}", e);
-                    tracing::error!("{}", err_msg);
-                    set_signature_result.set(Some(err_msg));
-                }
-            }
-        });
-    };
-
-    // Handler: EIP-712 Typed Data Sign
-    let handle_typed_sign = move |_| {
-        // Read values before entering async context
-        let addr = address.get_untracked();
-        let chain_id = chain.get_untracked().map(|c| c.id()).unwrap_or(1);
-
-        if addr.is_none() {
-            set_typed_signature_result.set(Some("No address connected".to_string()));
-            return;
-        }
-
-        set_typed_signature_result.set(Some("Signing...".to_string()));
-        spawn_local(async move {
-            let addr = addr.unwrap();
-            match Eip1193Transport::get_ethereum() {
-                Ok(ethereum) => {
-                    let signer = Eip1193Signer::new(ethereum, addr);
-
-                    // Create EIP-712 typed data
-                    let typed_data_json = serde_json::json!({
-                        "types": {
-                            "EIP712Domain": [
-                                {"name": "name", "type": "string"},
-                                {"name": "version", "type": "string"},
-                                {"name": "chainId", "type": "uint256"}
-                            ],
-                            "Person": [
-                                {"name": "name", "type": "string"},
-                                {"name": "wallet", "type": "address"}
-                            ]
-                        },
-                        "domain": {
-                            "name": "Nexum-Kit",
-                            "version": "1",
-                            "chainId": chain_id
-                        },
-                        "primaryType": "Person",
-                        "message": {
-                            "name": "Alice",
-                            "wallet": format!("{:?}", addr)
-                        }
-                    });
-
-                    tracing::info!("EIP-712 typed data: {}", serde_json::to_string_pretty(&typed_data_json).unwrap());
-
-                    let typed_data: TypedData = serde_json::from_value(typed_data_json).unwrap();
-
-                    match signer.sign_dynamic_typed_data(&typed_data).await {
-                        Ok(signature) => {
-                            let sig_str = format!("0x{}", hex::encode(signature.as_bytes()));
-                            tracing::info!("EIP-712 signature: {}", sig_str);
-                            set_typed_signature_result.set(Some(sig_str));
-                        }
-                        Err(e) => {
-                            let err_msg = format!("Sign failed: {:?}", e);
-                            tracing::error!("{}", err_msg);
-                            set_typed_signature_result.set(Some(err_msg));
-                        }
-                    }
-                }
-                Err(e) => {
-                    let err_msg = format!("Failed to get ethereum: {:?}", e);
-                    tracing::error!("{}", err_msg);
-                    set_typed_signature_result.set(Some(err_msg));
-                }
-            }
-        });
-    };
-
-    // Handler: Send Transaction
-    let handle_send_transaction = move |_| {
-        // Read values before entering async context
-        let provider = provider.get_untracked();
-        let addr = address.get_untracked();
-
-        if provider.is_none() || addr.is_none() {
-            set_send_tx_result.set(Some("Not connected".to_string()));
-            return;
-        }
-
-        set_send_tx_result.set(Some("Switching to Gnosis Chain...".to_string()));
-        spawn_local(async move {
-            use alloy::rpc::types::TransactionRequest;
-
-            let provider = provider.unwrap();
-            let from_addr = addr.unwrap();
-
-            // First, switch to Gnosis Chain (chain ID 100) using direct RPC call
-            tracing::info!("Switching to Gnosis Chain...");
-
-            // Get ethereum provider to switch chains
-            match Eip1193Transport::get_ethereum() {
-                Ok(ethereum) => {
-                    // Call wallet_switchEthereumChain directly using the transport
-                    let transport = Eip1193Transport::new(ethereum);
-
-                    // Define the chain switch params structure
-                    // serde_wasm_bindgen requires actual Rust structs, not serde_json::Value
-                    #[derive(serde::Serialize)]
-                    struct ChainIdParam {
-                        #[serde(rename = "chainId")]
-                        chain_id: String,
-                    }
-
-                    let switch_params = vec![ChainIdParam {
-                        chain_id: "0x64".to_string(), // 100 in hex = Gnosis Chain
-                    }];
-
-                    match transport.request::<_, ()>("wallet_switchEthereumChain", switch_params).await {
-                        Ok(_) => {
-                            tracing::info!("Switched to Gnosis Chain");
-                            set_send_tx_result.set(Some("Creating transaction on Gnosis...".to_string()));
-                        }
-                        Err(e) => {
-                            let user_msg = format!("❌ {}", e.user_message());
-                            tracing::error!("Chain switch error: {} (code: {})", e, e.code());
-                            set_send_tx_result.set(Some(user_msg));
-                            return;
-                        }
-                    }
-                }
-                Err(e) => {
-                    let err_msg = format!("Failed to get ethereum: {:?}", e);
-                    tracing::error!("{}", err_msg);
-                    set_send_tx_result.set(Some(err_msg));
-                    return;
-                }
-            }
-
-            // Small delay to let the chain switch complete
-            gloo_timers::future::sleep(std::time::Duration::from_millis(500)).await;
-
-            // Create a transaction sending 0.00001 xDAI to self (10^13 wei)
-            let tx = TransactionRequest::default()
-                .from(from_addr)
-                .to(from_addr)
-                .value(alloy::primitives::U256::from(10_000_000_000_000u128)); // 0.00001 xDAI
-
-            tracing::info!("Sending transaction on Gnosis Chain: {:?}", tx);
-            set_send_tx_result.set(Some("Waiting for approval...".to_string()));
-
-            match provider.send_transaction(tx).await {
-                Ok(pending_tx) => {
-                    let tx_hash = pending_tx.tx_hash();
-                    let result = format!("✅ Tx sent on Gnosis!\nHash: {:?}\nView: https://gnosisscan.io/tx/{:?}", tx_hash, tx_hash);
-                    tracing::info!("Transaction sent: {:?}", tx_hash);
-                    set_send_tx_result.set(Some(result));
-                }
-                Err(e) => {
-                    // Use the helper to extract EIP-1193 error and format user message
-                    let user_msg = format_transport_error(&e);
-                    tracing::error!("Transaction error: {}", e);
-                    set_send_tx_result.set(Some(user_msg));
-                }
-            }
-        });
-    };
 
     view! {
         <Show when=move || status.get() == ConnectionStatus::Connected>
@@ -1339,7 +1032,40 @@ fn DemoSection(
                         <button
                             class="px-4 py-2 rounded-lg font-medium text-sm"
                             style="background: var(--nk-colors-accentColor); color: var(--nk-colors-accentColorForeground);"
-                            on:click=handle_personal_sign
+                            on:click={
+                                let state = state_for_personal_sign.clone();
+                                move |_| {
+                                if !state.is_connected() {
+                                    set_signature_result.set(Some("No wallet connected".to_string()));
+                                    return;
+                                }
+
+                                let signer = match state.signer() {
+                                    Some(s) => s,
+                                    None => {
+                                        set_signature_result.set(Some("Signer not available".to_string()));
+                                        return;
+                                    }
+                                };
+
+                                set_signature_result.set(Some("Signing...".to_string()));
+                                spawn_local(async move {
+                                    let message = b"Hello from Nexum-Kit! This is a test message.";
+
+                                    match signer.sign_message(message).await {
+                                        Ok(signature) => {
+                                            let sig_str = format!("0x{}", hex::encode(signature.as_bytes()));
+                                            tracing::info!("Personal Sign signature: {}", sig_str);
+                                            set_signature_result.set(Some(sig_str));
+                                        }
+                                        Err(e) => {
+                                            let err_msg = format!("Sign failed: {:?}", e);
+                                            tracing::error!("{}", err_msg);
+                                            set_signature_result.set(Some(err_msg));
+                                        }
+                                    }
+                                });
+                            }}
                             disabled=move || status.get() == ConnectionStatus::Connecting
                         >
                             "Sign Message (personal_sign)"
@@ -1361,7 +1087,70 @@ fn DemoSection(
                         <button
                             class="px-4 py-2 rounded-lg font-medium text-sm"
                             style="background: var(--nk-colors-accentColor); color: var(--nk-colors-accentColorForeground);"
-                            on:click=handle_typed_sign
+                            on:click={
+                                let state = state_for_typed_sign.clone();
+                                move |_| {
+                                let addr = address.get_untracked();
+                                let chain_id = chain.get_untracked().map(|c| c.id()).unwrap_or(1);
+
+                                if !state.is_connected() {
+                                    set_typed_signature_result.set(Some("No wallet connected".to_string()));
+                                    return;
+                                }
+
+                                let signer = match state.signer() {
+                                    Some(s) => s,
+                                    None => {
+                                        set_typed_signature_result.set(Some("Signer not available".to_string()));
+                                        return;
+                                    }
+                                };
+
+                                let addr = addr.unwrap();
+                                set_typed_signature_result.set(Some("Signing...".to_string()));
+                                spawn_local(async move {
+                                    let typed_data_json = serde_json::json!({
+                                        "types": {
+                                            "EIP712Domain": [
+                                                {"name": "name", "type": "string"},
+                                                {"name": "version", "type": "string"},
+                                                {"name": "chainId", "type": "uint256"}
+                                            ],
+                                            "Person": [
+                                                {"name": "name", "type": "string"},
+                                                {"name": "wallet", "type": "address"}
+                                            ]
+                                        },
+                                        "domain": {
+                                            "name": "Nexum-Kit",
+                                            "version": "1",
+                                            "chainId": chain_id
+                                        },
+                                        "primaryType": "Person",
+                                        "message": {
+                                            "name": "Alice",
+                                            "wallet": format!("{:?}", addr)
+                                        }
+                                    });
+
+                                    tracing::info!("EIP-712 typed data: {}", serde_json::to_string_pretty(&typed_data_json).unwrap());
+
+                                    let typed_data: TypedData = serde_json::from_value(typed_data_json).unwrap();
+
+                                    match signer.sign_dynamic_typed_data(&typed_data).await {
+                                        Ok(signature) => {
+                                            let sig_str = format!("0x{}", hex::encode(signature.as_bytes()));
+                                            tracing::info!("EIP-712 signature: {}", sig_str);
+                                            set_typed_signature_result.set(Some(sig_str));
+                                        }
+                                        Err(e) => {
+                                            let err_msg = format!("Sign failed: {:?}", e);
+                                            tracing::error!("{}", err_msg);
+                                            set_typed_signature_result.set(Some(err_msg));
+                                        }
+                                    }
+                                });
+                            }}
                             disabled=move || status.get() == ConnectionStatus::Connecting
                         >
                             "Sign Typed Data (EIP-712)"
@@ -1552,7 +1341,82 @@ fn DemoSection(
                         <button
                             class="px-4 py-2 rounded-lg font-medium text-sm"
                             style="background: var(--nk-colors-accentColor); color: var(--nk-colors-accentColorForeground);"
-                            on:click=handle_send_transaction
+                            on:click={
+                                let state = state_for_tx.clone();
+                                move |_| {
+                                let prov = provider.get_untracked();
+                                let addr = address.get_untracked();
+
+                                if !state.is_connected() || prov.is_none() || addr.is_none() {
+                                    set_send_tx_result.set(Some("Not connected".to_string()));
+                                    return;
+                                }
+
+                                let eip1193 = match state.eip1193() {
+                                    Some(e) => e,
+                                    None => {
+                                        set_send_tx_result.set(Some("EIP-1193 provider not available".to_string()));
+                                        return;
+                                    }
+                                };
+
+                                set_send_tx_result.set(Some("Switching to Gnosis Chain...".to_string()));
+                                spawn_local(async move {
+                                    use alloy::rpc::types::TransactionRequest;
+
+                                    let provider = prov.unwrap();
+                                    let from_addr = addr.unwrap();
+
+                                    tracing::info!("Switching to Gnosis Chain...");
+
+                                    #[derive(serde::Serialize)]
+                                    struct ChainIdParam {
+                                        #[serde(rename = "chainId")]
+                                        chain_id: String,
+                                    }
+
+                                    let switch_params = vec![ChainIdParam {
+                                        chain_id: "0x64".to_string(),
+                                    }];
+
+                                    match eip1193.request::<_, ()>("wallet_switchEthereumChain", switch_params).await {
+                                        Ok(_) => {
+                                            tracing::info!("Switched to Gnosis Chain");
+                                            set_send_tx_result.set(Some("Creating transaction on Gnosis...".to_string()));
+                                        }
+                                        Err(e) => {
+                                            let user_msg = format!("❌ {}", e.user_message());
+                                            tracing::error!("Chain switch error: {} (code: {})", e, e.code());
+                                            set_send_tx_result.set(Some(user_msg));
+                                            return;
+                                        }
+                                    }
+
+                                    gloo_timers::future::sleep(std::time::Duration::from_millis(500)).await;
+
+                                    let tx = TransactionRequest::default()
+                                        .from(from_addr)
+                                        .to(from_addr)
+                                        .value(alloy::primitives::U256::from(10_000_000_000_000u128));
+
+                                    tracing::info!("Sending transaction on Gnosis Chain: {:?}", tx);
+                                    set_send_tx_result.set(Some("Waiting for approval...".to_string()));
+
+                                    match provider.send_transaction(tx).await {
+                                        Ok(pending_tx) => {
+                                            let tx_hash = pending_tx.tx_hash();
+                                            let result = format!("✅ Tx sent on Gnosis!\nHash: {:?}\nView: https://gnosisscan.io/tx/{:?}", tx_hash, tx_hash);
+                                            tracing::info!("Transaction sent: {:?}", tx_hash);
+                                            set_send_tx_result.set(Some(result));
+                                        }
+                                        Err(e) => {
+                                            let err_msg = format!("Transaction failed: {}", e);
+                                            tracing::error!("Transaction error: {}", e);
+                                            set_send_tx_result.set(Some(err_msg));
+                                        }
+                                    }
+                                });
+                            }}
                             disabled=move || status.get() == ConnectionStatus::Connecting
                         >
                             "Send 0.00001 xDAI on Gnosis Chain"
