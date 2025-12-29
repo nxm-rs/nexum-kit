@@ -14,7 +14,7 @@ use lattice_core::{
 };
 use alloy::primitives::Address;
 use alloy_chains::Chain;
-use alloy_eip1193::Eip1193Signer;
+use alloy_eip1193::{Eip1193, Eip1193Signer};
 
 /// Leptos-specific wallet state with reactive signals.
 ///
@@ -161,6 +161,16 @@ impl LatticeState {
     /// ```
     pub fn signer(&self) -> Option<Eip1193Signer> {
         self.inner.signer()
+    }
+
+    /// Get the EIP-1193 provider for direct RPC calls.
+    ///
+    /// Returns the connected wallet's EIP-1193 provider instance, which can be
+    /// used for wallet-specific RPC calls like `wallet_switchEthereumChain`.
+    ///
+    /// Returns `None` if not connected.
+    pub fn eip1193(&self) -> Option<Eip1193> {
+        self.inner.eip1193()
     }
 
     // --- Reactive Helpers ---
